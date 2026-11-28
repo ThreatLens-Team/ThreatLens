@@ -1,322 +1,558 @@
-import { useState } from "react";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  getPendingAssessments,
+  getAssessmentHistory,
+  getAssessmentDetails,
+  approveAssessment,
+  requestAssessmentRevision,
+} from "../services/assessmentReviews";
+
 import "./AssessmentReviews.css";
 
-// Temporary demonstration reports.
-// These will be replaced with backend data later.
-const sampleAssessments = [
-  {
-    id: "DEMO-001",
-    eventId: "B-001",
-    client: "Demo Company B",
-    eventType: "LOGIN_FAILURE",
-    analyst: "demo.analyst",
-    severity: "Medium",
-    status: "Pending Review",
-    summary:
-      "Multiple unsuccessful authentication attempts were detected for a user account.",
-    findings:
-      "The authentication activity should be reviewed to determine whether the failures were caused by a legitimate user or suspicious access attempts.",
-    recommendation:
-      "Review related login activity and verify whether the account owner recognizes the attempts.",
-    notes:
-      "Additional investigation may be necessary before closing this case.",
-  },
-  {
-    id: "DEMO-002",
-    eventId: "EVT-002",
-    client: "Vet Clinic",
-    eventType: "UNAUTHORIZED_ACCESS",
-    analyst: "demo.analyst",
-    severity: "High",
-    status: "Approved",
-    summary:
-      "An account attempted to access a restricted resource.",
-    findings:
-      "The access attempt was denied by the application's authorization controls.",
-    recommendation:
-      "Review the user's assigned permissions and monitor for repeated unauthorized attempts.",
-    notes: "Example of a previously approved assessment.",
-  },
-  {
-    id: "DEMO-003",
-    eventId: "EVT-003",
-    client: "Vet Clinic",
-    eventType: "ROLE_CHANGE",
-    analyst: "demo.analyst",
-    severity: "Medium",
-    status: "Needs Revision",
-    summary:
-      "A user role change was recorded in the demonstration data.",
-    findings:
-      "The reason for the role change requires additional verification.",
-    recommendation:
-      "Confirm the change was authorized and document the approval.",
-    notes: "Example of an assessment requiring revisions.",
-  },
-];
+function displayStatus(decision) {
+  if (decision === "pending") return "Pending Review";
+  if (decision === "approved") return "Approved";
+  if (decision === "needs_revision") return "Needs Revision";
+  return decision || "Unknown";
+}
+
+function getEventType(event) {
+  return event?.event_type || "Unknown";
+}
 
 function AssessmentReviews() {
+  const [pending, setPending] = useState([]);
+  const [history, setHistory] = useState([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState("All");
+
   const [selectedAssessment, setSelectedAssessment] = useState(null);
+  const [selectedDetails, setSelectedDetails] = useState(null);
 
-  const pendingAssessments = sampleAssessments.filter(
-    (assessment) => assessment.status === "Pending Review"
-  );
+  const [feedback, setFeedback] = useState("");
+  const [showRevisionForm, setShowRevisionForm] = useState(false);
 
-  const assessmentHistory = sampleAssessments.filter(
-    (assessment) =>
-      assessment.status === "Approved" ||
-      assessment.status === "Needs Revision"
-  );
+  const [loading, setLoading] = useState(true);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [detailError, setDetailError] = useState("");
+  const [message, setMessage] = useState("");
 
-  const filteredHistory = assessmentHistory.filter(
+  const refreshAssessments = useCallback(async () => {
+    const [pendingData, historyData] = await Promise.all([
+      getPendingAssessments(),
+      getAssessmentHistory(),
+    ]);
+
+    setPending(pendingData.assessments || []);
+    setHistory(historyData.assessments || []);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadAssessments() {
+      setLoading(true);
+      setError("");
+
+      try {
+        const [pendingData, historyData] = await Promise.all([
+          getPendingAssessments(),
+          getAssessmentHistory(),
+        ]);
+
+        if (!active) return;
+
+        setPending(pendingData.assessments || []);
+        setHistory(historyData.assessments || []);
+      } catch (err) {
+        if (active) {
+          setError(err.message || "Unable to load assessments.");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    loadAssessments();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function openAssessment(assessment) {
+    setSelectedAssessment(assessment);
+    setSelectedDetails(null);
+    setDetailsLoading(true);
+    setDetailError("");
+    setMessage("");
+    setFeedback("");
+    setShowRevisionForm(false);
+
+    try {
+      const details = await getAssessmentDetails(
+        assessment.report_id
+      );
+
+      setSelectedDetails(details);
+    } catch (err) {
+      setDetailError(
+        err.message || "Unable to retrieve the assessment."
+      );
+    } finally {
+      setDetailsLoading(false);
+    }
+  }
+
+  function closeAssessment() {
+    setSelectedAssessment(null);
+    setSelectedDetails(null);
+    setDetailError("");
+    setMessage("");
+    setFeedback("");
+    setShowRevisionForm(false);
+  }
+
+  async function handleReview(action) {
+    if (!selectedAssessment || submitting) return;
+
+    if (action === "revision" && !feedback.trim()) {
+      setDetailError("Please enter feedback before requesting a revision.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      action === "approve"
+        ? "Approve this submitted assessment?"
+        : "Return this assessment to the analyst for revision?"
+    );
+
+    if (!confirmed) return;
+
+    setSubmitting(true);
+    setDetailError("");
+    setMessage("");
+
+    try {
+      if (action === "approve") {
+        await approveAssessment(selectedAssessment.report_id);
+      } else {
+        await requestAssessmentRevision(
+          selectedAssessment.report_id,
+          feedback.trim()
+        );
+      }
+
+      await refreshAssessments();
+
+      setMessage(
+        action === "approve"
+          ? "Assessment approved successfully."
+          : "Assessment returned to the analyst for revision."
+      );
+
+      setShowRevisionForm(false);
+      setFeedback("");
+      setSelectedAssessment(null);
+      setSelectedDetails(null);
+    } catch (err) {
+      setDetailError(
+        err.message || "Unable to complete the review."
+      );
+
+      // A decision may have been saved even if refreshing failed.
+      try {
+        await refreshAssessments();
+      } catch {
+        setError("Unable to refresh assessments. Reload the page.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const filteredHistory = history.filter(
     (assessment) =>
       historyFilter === "All" ||
-      assessment.status === historyFilter
+      displayStatus(assessment.decision) === historyFilter
   );
 
-  const countStatus = (status) =>
-    sampleAssessments.filter(
-      (assessment) => assessment.status === status
-    ).length;
+  const approvedCount = history.filter(
+    (assessment) => assessment.decision === "approved"
+  ).length;
 
-  // Reuse the same table for pending and historical reports.
-  const renderAssessmentTable = (assessments) => (
-    <div className="assessment-table-wrapper">
-      <table className="assessment-table">
-        <thead>
-          <tr>
-            <th>Event ID</th>
-            <th>Client</th>
-            <th>Event Type</th>
-            <th>Analyst</th>
-            <th>Status</th>
-            <th>Action</th>
-          </tr>
-        </thead>
+  const revisionCount = history.filter(
+    (assessment) => assessment.decision === "needs_revision"
+  ).length;
 
-        <tbody>
-          {assessments.map((assessment) => (
-            <tr key={assessment.id}>
-              <td>{assessment.eventId}</td>
-              <td>{assessment.client}</td>
-              <td>{assessment.eventType}</td>
-              <td>{assessment.analyst}</td>
-              <td>
-                <span
-                  className={`assessment-status ${
-                    assessment.status
-                      .toLowerCase()
-                      .replaceAll(" ", "-")
-                  }`}
-                >
-                  {assessment.status}
-                </span>
-              </td>
-              <td>
-                <button
-                  type="button"
-                  className="assessment-view-button"
-                  onClick={() =>
-                    setSelectedAssessment(assessment)
-                  }
-                >
-                  View Assessment
-                </button>
-              </td>
-            </tr>
-          ))}
+  const selectedVersion = selectedDetails?.versions?.find(
+    (version) => version.id === selectedAssessment?.version_id
+  );
 
-          {assessments.length === 0 && (
+  const selectedReport = selectedDetails?.report;
+
+  const canReview =
+    selectedAssessment?.decision === "pending" &&
+    selectedReport?.status === "submitted" &&
+    selectedReport?.case_status === "review" &&
+    selectedAssessment?.revision_number ===
+      selectedReport?.revision_number &&
+    selectedVersion?.decision === "pending";
+
+  function renderAssessmentTable(assessments) {
+    return (
+      <div className="assessment-table-wrapper">
+        <table className="assessment-table">
+          <thead>
             <tr>
-              <td colSpan={6}>
-                No assessments to display.
-              </td>
+              <th>Event ID</th>
+              <th>Client</th>
+              <th>Event Type</th>
+              <th>Analyst</th>
+              <th>Status</th>
+              <th>Action</th>
             </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
+          </thead>
+
+          <tbody>
+            {assessments.map((assessment) => {
+              const status = displayStatus(assessment.decision);
+
+              return (
+                <tr key={assessment.version_id}>
+                  <td>{assessment.event_id}</td>
+                  <td>{assessment.client_name}</td>
+                  <td>{getEventType(assessment.event)}</td>
+                  <td>{assessment.analyst}</td>
+                  <td>
+                    <span
+                      className={`assessment-status ${status
+                        .toLowerCase()
+                        .replaceAll(" ", "-")}`}
+                    >
+                      {status}
+                    </span>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="assessment-view-button"
+                      onClick={() => openAssessment(assessment)}
+                    >
+                      View Assessment
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+
+            {assessments.length === 0 && (
+              <tr>
+                <td colSpan={6}>
+                  No assessments to display.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
 
   return (
     <div className="assessment-reviews">
       <h2>Assessment Reviews</h2>
+
       <p className="assessment-description">
         Review security investigation reports submitted by analysts.
       </p>
 
-      <p className="assessment-demo-notice">
-        Demonstration data only — reports and review decisions
-        are not connected to the backend.
-      </p>
+      {error && (
+        <p className="assessment-error" role="alert">
+          {error}
+        </p>
+      )}
 
-      {/* Summary cards */}
-      <div className="assessment-stats">
-        <div className="assessment-stat-card">
-          <h3>{countStatus("Pending Review")}</h3>
-          <p>Pending Review</p>
-        </div>
+      {message && (
+        <p className="assessment-success" role="status">
+          {message}
+        </p>
+      )}
 
-        <div className="assessment-stat-card">
-          <h3>{countStatus("Approved")}</h3>
-          <p>Approved</p>
-        </div>
+      {loading ? (
+        <p>Loading assessments...</p>
+      ) : (
+        <>
+          <div className="assessment-stats">
+            <div className="assessment-stat-card">
+              <h3>{pending.length}</h3>
+              <p>Pending Review</p>
+            </div>
 
-        <div className="assessment-stat-card">
-          <h3>{countStatus("Needs Revision")}</h3>
-          <p>Needs Revision</p>
-        </div>
-      </div>
+            <div className="assessment-stat-card">
+              <h3>{approvedCount}</h3>
+              <p>Approved</p>
+            </div>
 
-      {/* Reports awaiting administrator review */}
-      <div className="assessment-panel">
-        <div className="assessment-panel-header">
-          <div>
-            <h3>Pending Assessments</h3>
-            <p className="assessment-section-description">
-              Reports awaiting administrator review and approval.
-            </p>
+            <div className="assessment-stat-card">
+              <h3>{revisionCount}</h3>
+              <p>Needs Revision</p>
+            </div>
           </div>
 
-          <span className="assessment-pending-count">
-            {pendingAssessments.length} Pending
-          </span>
-        </div>
+          <div className="assessment-panel">
+            <div className="assessment-panel-header">
+              <div>
+                <h3>Pending Assessments</h3>
+                <p className="assessment-section-description">
+                  Reports awaiting administrator review and approval.
+                </p>
+              </div>
 
-        {renderAssessmentTable(pendingAssessments)}
-      </div>
+              <span className="assessment-pending-count">
+                {pending.length} Pending
+              </span>
+            </div>
 
-      {/* Previously reviewed reports */}
-      <div className="assessment-panel">
-        <div className="assessment-history-header">
-          <div>
-            <h3>Assessment History</h3>
-            <p className="assessment-section-description">
-              Previously approved reports and assessments
-              returned for revision.
-            </p>
+            {renderAssessmentTable(pending)}
           </div>
 
-          <button
-            type="button"
-            className="assessment-view-button"
-            aria-expanded={historyOpen}
-            aria-controls="assessment-history-content"
-            onClick={() => setHistoryOpen(!historyOpen)}
-          >
-            {historyOpen ? "Hide History" : "View History"}
-            {" "}
-            ({assessmentHistory.length})
-          </button>
-        </div>
+          <div className="assessment-panel">
+            <div className="assessment-history-header">
+              <div>
+                <h3>Assessment History</h3>
+                <p className="assessment-section-description">
+                  Previously approved reports and assessments
+                  returned for revision.
+                </p>
+              </div>
 
-        {historyOpen && (
-          <div
-            id="assessment-history-content"
-            className="assessment-history-content"
-          >
-            <div className="assessment-history-toolbar">
-              <label htmlFor="assessment-history-filter">
-                Filter by Status
-              </label>
-
-              <select
-                id="assessment-history-filter"
-                value={historyFilter}
-                onChange={(event) =>
-                  setHistoryFilter(event.target.value)
-                }
+              <button
+                type="button"
+                className="assessment-view-button"
+                aria-expanded={historyOpen}
+                aria-controls="assessment-history-content"
+                onClick={() => setHistoryOpen(!historyOpen)}
               >
-                <option value="All">All Statuses</option>
-                <option value="Approved">Approved</option>
-                <option value="Needs Revision">
-                  Needs Revision
-                </option>
-              </select>
+                {historyOpen ? "Hide History" : "View History"}
+                {" "}({history.length})
+              </button>
             </div>
 
-            {renderAssessmentTable(filteredHistory)}
+            {historyOpen && (
+              <div
+                id="assessment-history-content"
+                className="assessment-history-content"
+              >
+                <div className="assessment-history-toolbar">
+                  <label htmlFor="assessment-history-filter">
+                    Filter by Status
+                  </label>
+
+                  <select
+                    id="assessment-history-filter"
+                    value={historyFilter}
+                    onChange={(event) =>
+                      setHistoryFilter(event.target.value)
+                    }
+                  >
+                    <option value="All">All Statuses</option>
+                    <option value="Approved">Approved</option>
+                    <option value="Needs Revision">
+                      Needs Revision
+                    </option>
+                  </select>
+                </div>
+
+                {renderAssessmentTable(filteredHistory)}
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      {/* Read-only assessment details */}
-      {selectedAssessment && (
-        <div className="assessment-panel assessment-detail">
-          <div className="assessment-panel-header">
-            <h3>
-              Investigation Report — {selectedAssessment.eventId}
-            </h3>
+          {selectedAssessment && (
+            <div className="assessment-panel assessment-detail">
+              <div className="assessment-panel-header">
+                <h3>
+                  Investigation Report — {selectedAssessment.event_id}
+                </h3>
 
-            <button
-              type="button"
-              className="assessment-view-button"
-              onClick={() => setSelectedAssessment(null)}
-            >
-              Close
-            </button>
-          </div>
+                <button
+                  type="button"
+                  className="assessment-view-button"
+                  onClick={closeAssessment}
+                  disabled={submitting}
+                >
+                  Close
+                </button>
+              </div>
 
-          <div className="assessment-detail-grid">
-            <div>
-              <span>Client</span>
-              <strong>{selectedAssessment.client}</strong>
+              {detailError && (
+                <p className="assessment-error" role="alert">
+                  {detailError}
+                </p>
+              )}
+
+              {detailsLoading && <p>Loading report details...</p>}
+
+              {!detailsLoading && selectedReport && selectedVersion && (
+                <>
+                  <div className="assessment-detail-grid">
+                    <div>
+                      <span>Client</span>
+                      <strong>{selectedReport.client_name}</strong>
+                    </div>
+
+                    <div>
+                      <span>Analyst</span>
+                      <strong>{selectedReport.analyst}</strong>
+                    </div>
+
+                    <div>
+                      <span>Event Type</span>
+                      <strong>
+                        {getEventType(selectedReport.event)}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Revision</span>
+                      <strong>
+                        {selectedVersion.revision_number}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Review Status</span>
+                      <strong>
+                        {displayStatus(selectedVersion.decision)}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>Submitted</span>
+                      <strong>
+                        {selectedVersion.submitted_at || "Unknown"}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="assessment-report-section">
+                    <h4>Investigation Summary</h4>
+                    <p>
+                      {selectedVersion.submitted_assessment ||
+                        "Not provided"}
+                    </p>
+                  </div>
+
+                  <div className="assessment-report-section">
+                    <h4>Analyst Findings</h4>
+                    <p>
+                      {selectedVersion.submitted_findings ||
+                        "Not provided"}
+                    </p>
+                  </div>
+
+                  <div className="assessment-report-section">
+                    <h4>Recommended Actions</h4>
+                    <p>
+                      {selectedVersion.submitted_recommendations ||
+                        "Not provided"}
+                    </p>
+                  </div>
+
+                  <div className="assessment-report-section">
+                    <h4>Analyst Notes</h4>
+                    <p>
+                      {selectedVersion.submitted_notes ||
+                        "Not provided"}
+                    </p>
+                  </div>
+
+                  {!canReview && (
+                    <div className="assessment-report-section">
+                      <h4>Review Decision</h4>
+                      <p>
+                        {displayStatus(selectedVersion.decision)}
+                      </p>
+                      <p>
+                        Feedback:{" "}
+                        {selectedVersion.feedback || "No feedback"}
+                      </p>
+                    </div>
+                  )}
+
+                  {canReview && (
+                    <div className="assessment-review-actions">
+                      <p>
+                        Review the submitted assessment before making
+                        a decision.
+                      </p>
+
+                      <button
+                        type="button"
+                        className="assessment-action-button approve"
+                        onClick={() => handleReview("approve")}
+                        disabled={submitting}
+                      >
+                        {submitting
+                          ? "Processing..."
+                          : "Approve Assessment"}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="assessment-action-button revision"
+                        onClick={() =>
+                          setShowRevisionForm(!showRevisionForm)
+                        }
+                        disabled={submitting}
+                      >
+                        Request Revision
+                      </button>
+
+                      {showRevisionForm && (
+                        <div className="assessment-revision-form">
+                          <label htmlFor="assessment-revision-feedback">
+                            Feedback for Analyst
+                          </label>
+
+                          <textarea
+                            id="assessment-revision-feedback"
+                            value={feedback}
+                            onChange={(event) =>
+                              setFeedback(event.target.value)
+                            }
+                            maxLength={5000}
+                            rows={4}
+                            placeholder="Explain what the analyst should revise..."
+                          />
+
+                          <button
+                            type="button"
+                            className="assessment-action-button revision"
+                            onClick={() => handleReview("revision")}
+                            disabled={submitting || !feedback.trim()}
+                          >
+                            Send Revision Request
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {!detailsLoading && selectedDetails && !selectedVersion && (
+                <p>
+                  The requested report version could not be found.
+                </p>
+              )}
             </div>
-            <div>
-              <span>Analyst</span>
-              <strong>{selectedAssessment.analyst}</strong>
-            </div>
-            <div>
-              <span>Event Type</span>
-              <strong>{selectedAssessment.eventType}</strong>
-            </div>
-            <div>
-              <span>Severity</span>
-              <strong>{selectedAssessment.severity}</strong>
-            </div>
-            <div>
-              <span>Review Status</span>
-              <strong>{selectedAssessment.status}</strong>
-            </div>
-          </div>
-
-          <div className="assessment-report-section">
-            <h4>Investigation Summary</h4>
-            <p>{selectedAssessment.summary}</p>
-          </div>
-
-          <div className="assessment-report-section">
-            <h4>Analyst Findings</h4>
-            <p>{selectedAssessment.findings}</p>
-          </div>
-
-          <div className="assessment-report-section">
-            <h4>Recommended Actions</h4>
-            <p>{selectedAssessment.recommendation}</p>
-          </div>
-
-          <div className="assessment-report-section">
-            <h4>Analyst Notes</h4>
-            <p>{selectedAssessment.notes}</p>
-          </div>
-
-          <div className="assessment-review-actions">
-            <p>
-              Approval and revision actions will be enabled
-              when the backend review workflow is connected.
-            </p>
-
-            <button type="button" disabled>
-              Approve Assessment
-            </button>
-
-            <button type="button" disabled>
-              Request Revision
-            </button>
-          </div>
-        </div>
+          )}
+        </>
       )}
     </div>
   );

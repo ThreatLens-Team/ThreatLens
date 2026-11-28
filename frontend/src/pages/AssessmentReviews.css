@@ -277,3 +277,77 @@
     }
   }
   
+
+/* Live assessment review actions */
+
+.assessment-error {
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid #a64b4b;
+  border-radius: 6px;
+  background: #3c2020;
+  color: #ffb8b8;
+}
+
+.assessment-success {
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid #356b4a;
+  border-radius: 6px;
+  background: #173629;
+  color: #a0e6ba;
+}
+
+.assessment-review-actions .assessment-action-button {
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.assessment-review-actions .assessment-action-button.approve {
+  background: #1f6944;
+  border-color: #358459;
+}
+
+.assessment-review-actions .assessment-action-button.revision {
+  background: #765021;
+  border-color: #a47432;
+}
+
+.assessment-review-actions .assessment-action-button:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.assessment-review-actions .assessment-action-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.assessment-revision-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.assessment-revision-form label {
+  font-size: 14px;
+  color: #ddd;
+}
+
+.assessment-revision-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #555;
+  border-radius: 6px;
+  background: #292929;
+  color: #f3f3f3;
+  font: inherit;
+  resize: vertical;
+}
+
+.assessment-revision-form textarea:focus {
+  outline: 2px solid #a47432;
+  outline-offset: 2px;
+}
