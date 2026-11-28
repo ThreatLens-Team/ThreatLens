@@ -12,6 +12,7 @@ from client_cases import router as client_cases_router
 from assessment_reports import router as assessment_reports_router
 
 from admin_users import router as admin_users_router
+from admin_assessments import router as admin_assessments_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -39,6 +40,8 @@ app.include_router(clients_router)
 
 # Administrator user management endpoints.
 app.include_router(admin_users_router)
+
+app.include_router(admin_assessments_router)
 
 # Authorized client-specific security events.
 app.include_router(client_events_router)
