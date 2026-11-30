@@ -495,3 +495,187 @@
     margin-left: auto;
   }
 }
+
+
+/* Analyst Assessment Report */
+
+.analyst-report-editor {
+  margin-top: 18px;
+}
+
+.analyst-report-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.analyst-report-heading h2 {
+  margin-bottom: 8px;
+}
+
+.analyst-report-heading p,
+.analyst-report-footer p {
+  color: #aaa;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.analyst-report-status {
+  padding: 8px 12px;
+  background: #303030;
+  border: 1px solid #555;
+  border-radius: 6px;
+  color: #e3e3e3;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.analyst-report-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.analyst-report-field {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.analyst-report-field label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ddd;
+}
+
+.analyst-report-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: #242424;
+  border: 1px solid #505050;
+  border-radius: 7px;
+  padding: 13px;
+  color: #f1f1f1;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.analyst-report-field textarea:focus {
+  outline: 2px solid #718cad;
+  outline-offset: 1px;
+}
+
+.analyst-report-field textarea:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.analyst-report-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #383838;
+}
+
+.analyst-report-buttons {
+  display: flex;
+  gap: 12px;
+}
+
+.analyst-report-buttons button {
+  padding: 11px 16px;
+  border: 1px solid #555;
+  border-radius: 6px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.analyst-report-save {
+  background: #383838;
+}
+
+.analyst-report-submit {
+  background: #285b8d;
+}
+
+.analyst-report-buttons button:hover:not(:disabled) {
+  filter: brightness(1.18);
+}
+
+.analyst-report-buttons button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.analyst-report-feedback {
+  margin-bottom: 22px;
+  padding: 16px;
+  background: #3b2b1b;
+  border: 1px solid #80603b;
+  border-radius: 7px;
+}
+
+.analyst-report-feedback h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: #f0c681;
+}
+
+.analyst-report-feedback p {
+  color: #eee;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.analyst-report-feedback small {
+  color: #bda88d;
+}
+
+.analyst-report-error,
+.analyst-report-success {
+  padding: 12px;
+  margin-bottom: 18px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.analyst-report-error {
+  background: #3c2020;
+  border: 1px solid #984848;
+  color: #ffb8b8;
+}
+
+.analyst-report-success {
+  background: #173629;
+  border: 1px solid #3a7953;
+  color: #a0e6ba;
+}
+
+@media (max-width: 800px) {
+  .analyst-report-heading,
+  .analyst-report-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .analyst-report-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .analyst-report-buttons {
+    flex-wrap: wrap;
+  }
+}
