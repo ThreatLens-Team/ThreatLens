@@ -1,4 +1,8 @@
+import asyncio
+from threading import Thread, Event
 from contextlib import asynccontextmanager
+
+from notification_worker import run_notification_worker
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,7 +21,27 @@ from admin_assessments import router as admin_assessments_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
-    yield
+
+    notification_stop_event = Event()
+
+    notification_thread = Thread(
+        target=run_notification_worker,
+        args=(notification_stop_event,),
+        name="threatlens-notification-worker",
+        daemon=True,
+    )
+
+    notification_thread.start()
+
+    try:
+        yield
+    finally:
+        notification_stop_event.set()
+
+        await asyncio.to_thread(
+            notification_thread.join,
+            30,
+        )
 
 
 app = FastAPI(lifespan=lifespan)

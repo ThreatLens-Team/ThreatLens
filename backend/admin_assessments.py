@@ -13,6 +13,7 @@ from fastapi import (
 from pydantic import BaseModel, Field
 
 from auth.database import get_connection
+from notification_queue import queue_assessment_notification
 from auth.routes import check_request_origin
 from admin_users import require_admin
 
@@ -341,6 +342,14 @@ def approve_assessment(
             (report["case_id"],),
         )
 
+        # Queue notification for the assigned analyst.
+        queue_assessment_notification(
+            db,
+            report_id,
+            report["revision_number"],
+            "assessment_approved",
+        )
+
         db.commit()
 
     response.headers["Cache-Control"] = "no-store"
@@ -429,6 +438,14 @@ def request_assessment_revision(
             WHERE id = ?
             """,
             (report["case_id"],),
+        )
+
+        # Queue notification for the assigned analyst.
+        queue_assessment_notification(
+            db,
+            report_id,
+            report["revision_number"],
+            "revision_requested",
         )
 
         db.commit()

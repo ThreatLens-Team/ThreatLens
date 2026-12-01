@@ -9,6 +9,7 @@ from fastapi import (
 from pydantic import BaseModel, Field
 
 from auth.database import get_connection
+from notification_queue import queue_assessment_notification
 from auth.routes import get_current_user, check_request_origin
 from client_events import get_authorized_client
 
@@ -314,6 +315,20 @@ def submit_assessment_report(
             WHERE id = ?
             """,
             (case_id,),
+        )
+
+        # Queue an administrator notification.
+        notification_type = (
+            "assessment_submitted"
+            if revision_number == 1
+            else "assessment_resubmitted"
+        )
+
+        queue_assessment_notification(
+            db,
+            report["id"],
+            revision_number,
+            notification_type,
         )
 
         db.commit()

@@ -247,4 +247,76 @@ def initialize_database():
             WHERE decision = 'pending'
         """)
 
+
+        # ------------------------------------------
+        # Email Notification Outbox
+        # ------------------------------------------
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS email_notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                report_id INTEGER NOT NULL,
+                revision_number INTEGER NOT NULL
+                    CHECK(revision_number > 0),
+
+                recipient_id INTEGER NOT NULL,
+
+                notification_type TEXT NOT NULL
+                    CHECK(notification_type IN (
+                        'assessment_submitted',
+                        'assessment_resubmitted',
+                        'revision_requested',
+                        'assessment_approved'
+                    )),
+
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK(status IN (
+                        'pending',
+                        'processing',
+                        'sent',
+                        'failed',
+                        'skipped'
+                    )),
+
+                attempts INTEGER NOT NULL DEFAULT 0
+                    CHECK(attempts >= 0),
+
+                created_at TEXT NOT NULL
+                    DEFAULT CURRENT_TIMESTAMP,
+
+                updated_at TEXT NOT NULL
+                    DEFAULT CURRENT_TIMESTAMP,
+
+                next_retry_at TEXT NOT NULL
+                    DEFAULT CURRENT_TIMESTAMP,
+
+                processing_started_at TEXT,
+                sent_at TEXT,
+                last_error TEXT,
+
+                UNIQUE(
+                    report_id,
+                    revision_number,
+                    recipient_id,
+                    notification_type
+                ),
+
+                FOREIGN KEY (report_id, revision_number)
+                    REFERENCES assessment_report_versions(
+                        report_id, revision_number
+                    )
+                    ON DELETE CASCADE,
+
+                FOREIGN KEY (recipient_id)
+                    REFERENCES users(id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_email_notifications_queue
+            ON email_notifications(status, next_retry_at)
+        """)
+
         connection.commit()
