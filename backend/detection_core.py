@@ -139,7 +139,11 @@ def _detection(kind: str, subject: str, evidence: list[dict[str, Any]],
 
 def detect_patterns(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Recognize initial MITRE-informed behaviors, not prove an attack occurred."""
-    normalized = normalize_events(events)
+    return detect_patterns_normalized(normalize_events(events))
+
+
+def detect_patterns_normalized(normalized: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Correlate trusted internal normalized events; no raw IPs required."""
     timed = [e for e in normalized if e['epoch'] is not None]
     by_account = defaultdict(list)
     by_source = defaultdict(list)
@@ -223,7 +227,13 @@ def build_privacy_safe_window(
     Includes otherwise normal-looking events. Aliases are local to this window,
     avoiding disclosure of stable account or IP tokens to an AI provider.
     """
-    normalized = normalize_events(events)
+    return build_privacy_safe_window_normalized(normalize_events(events), anchor_event_id, hours)
+
+
+def build_privacy_safe_window_normalized(
+    normalized: list[dict[str, Any]], anchor_event_id: str, hours: int = 24
+) -> dict[str, Any]:
+    """Build safe window from HMAC-correlated internal stored events."""
     anchor = next((e for e in normalized if e['ref'] == anchor_event_id), None)
     if anchor is None:
         raise ValueError('Anchor event not found')

@@ -226,3 +226,8 @@ frontend/dist/
 
 # Local SQLite database backups
 /backend/backups/
+
+# ThreatLens private detection state (never commit)
+/backend/detection_state.sqlite3*
+/backend/.detection_hmac_key
+/backend/.detection_processor.lock

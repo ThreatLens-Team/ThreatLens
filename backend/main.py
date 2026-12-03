@@ -12,6 +12,7 @@ from auth.routes import router as auth_router
 from clients import router as clients_router
 from client_events import router as client_events_router
 from detection_api import router as detection_router
+from detection_persistent_api import router as persisted_detections_router
 from client_investigations import router as client_investigations_router
 from client_cases import router as client_cases_router
 from assessment_reports import router as assessment_reports_router
@@ -71,6 +72,7 @@ app.include_router(admin_assessments_router)
 # Authorized client-specific security events.
 app.include_router(client_events_router)
 app.include_router(detection_router)
+app.include_router(persisted_detections_router)
 app.include_router(client_investigations_router)
 
 app.include_router(client_cases_router)
