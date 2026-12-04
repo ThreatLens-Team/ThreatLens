@@ -13,6 +13,7 @@ from ipaddress import ip_address
 from typing import Any
 
 WINDOW_5M = 5 * 60
+WINDOW_10M = 10 * 60
 WINDOW_24H = 24 * 60 * 60
 
 # Raw event names are allowlisted before they may enter an external AI context.
@@ -137,6 +138,27 @@ def _detection(kind: str, subject: str, evidence: list[dict[str, Any]],
     }
 
 
+
+
+def _episodes_with_gaps(events: list[dict[str, Any]], window_seconds: int) -> list[list[dict[str, Any]]]:
+    """Group chronological activity without joining unrelated distant episodes."""
+    episodes: list[list[dict[str, Any]]] = []
+    for event in sorted(events, key=lambda e: (e['epoch'], e['ref'])):
+        if not episodes or event['epoch'] - episodes[-1][-1]['epoch'] > window_seconds:
+            episodes.append([])
+        episodes[-1].append(event)
+    return episodes
+
+
+def _strongest_recent(events: list[dict[str, Any]], window_seconds: int) -> list[dict[str, Any]]:
+    """Select one densest rolling interval, rather than a loosely chained episode."""
+    best: list[dict[str, Any]] = []
+    for end in events:
+        recent = [e for e in events if end['epoch'] - window_seconds <= e['epoch'] <= end['epoch']]
+        if len(recent) > len(best):
+            best = recent
+    return best
+
 def detect_patterns(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Recognize initial MITRE-informed behaviors, not prove an attack occurred."""
     return detect_patterns_normalized(normalize_events(events))
@@ -216,6 +238,63 @@ def detect_patterns_normalized(normalized: list[dict[str, Any]]) -> list[dict[st
                     'from one observed source within 5 minutes.', 'T1110.003'
                 )
                 detections[('spraying', source, episode[0]['ref'])] = result
+
+    # Phase 5: authorization abuse and account-creation patterns.
+    # We intentionally do NOT treat a single IAM event as evidence of an attack.
+    # No actor / target inference is made from usernames or unverified role fields.
+    for account, activity in by_account.items():
+        denied = [e for e in activity if e['type'] in ('UNAUTHORIZED_ACCESS', 'ACCESS_DENIED')
+                  and e['result'] != 'SUCCESS']
+
+        # Prefer the correlated post-login pattern over a second alert for
+        # the same denial episode. This remains stable as more events arrive.
+        post_login_refs: set[str] = set()
+        for login in activity:
+            if login['type'] != 'LOGIN_SUCCESS' or not login['source']:
+                continue
+            after = [e for e in denied if e['source'] == login['source']
+                     and login['epoch'] < e['epoch'] <= login['epoch'] + WINDOW_5M]
+            if len(after) >= 2:
+                post_login_refs.update(e['ref'] for e in after)
+                severity = ('HIGH' if login['privilege'] == 'admin'
+                            or len(after) >= 5 else 'MEDIUM')
+                detections[('denials_after_login', account, login['ref'])] = _detection(
+                    'AUTHORIZATION_DENIALS_AFTER_LOGIN', account, [login, *after], severity,
+                    f'{len(after)} authorization denials followed a successful login '
+                    'from the same observed source within 5 minutes; '
+                    'potentially suspicious access.',
+                    ''  # Specific ATT&CK technique is not established.
+                )
+
+        for episode in _episodes_with_gaps(denied, WINDOW_5M):
+            strongest = _strongest_recent(episode, WINDOW_5M)
+            if len(strongest) >= 3 and not any(e['ref'] in post_login_refs for e in strongest):
+                severity = ('HIGH' if len(strongest) >= 5
+                            or any(e['privilege'] == 'admin' for e in strongest) else 'MEDIUM')
+                detections[('unauthorized', account, episode[0]['ref'])] = _detection(
+                    'REPEATED_UNAUTHORIZED_ACCESS', account, strongest, severity,
+                    f'{len(strongest)} observed authorization denials for one account '
+                    'within 5 minutes; intent is not established.',
+                    ''  # Insufficient evidence for a specific ATT&CK technique.
+                )
+
+    # Account creation can be legitimate administrator activity. The username on
+    # ACCOUNT_CREATED may identify the actor or the target, so do not assume
+    # distinct usernames represent distinct newly created accounts.
+    # Only correlate creation events by a usable, shared observed source.
+    for source, activity in by_source.items():
+        creations = [e for e in activity if e['type'] == 'ACCOUNT_CREATED'
+                     and e['result'] == 'SUCCESS']
+        for episode in _episodes_with_gaps(creations, WINDOW_10M):
+            strongest = _strongest_recent(episode, WINDOW_10M)
+            if len(strongest) >= 3:
+                severity = 'HIGH' if len(strongest) >= 6 else 'MEDIUM'
+                detections[('creation', source, episode[0]['ref'])] = _detection(
+                    'POSSIBLE_ACCOUNT_CREATION_BURST', source, strongest, severity,
+                    f'{len(strongest)} account-creation events from one observed source '
+                    'within 10 minutes; may reflect authorized bulk provisioning.',
+                    'T1136'
+                )
     return list(detections.values())
 
 
