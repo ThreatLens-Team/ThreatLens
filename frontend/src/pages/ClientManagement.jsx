@@ -1,11 +1,12 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getClients,
   getClientAssignments,
   createClient,
   getActiveAnalysts,
   assignAnalystToClient,
+  removeAnalystFromClient,
 } from "../services/clients";
 
 import "./ClientManagement.css";
@@ -22,6 +23,15 @@ function ClientManagement() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [assigning, setAssigning] = useState(false);
+
+  const [removingAssignment, setRemovingAssignment] =
+    useState(null);
+
+  const [pendingRemoval, setPendingRemoval] = useState(null);
+  const removalDialogRef = useRef(null);
+
+  const [removalError, setRemovalError] = useState("");
+  const [removalMessage, setRemovalMessage] = useState("");
 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -102,6 +112,7 @@ function ClientManagement() {
       !selectedAnalystId ||
       !selectedClientId ||
       assigning ||
+      removingAssignment ||
       loading ||
       assignmentExists
     ) {
@@ -109,6 +120,8 @@ function ClientManagement() {
     }
 
     setAssigning(true);
+    setRemovalError("");
+    setRemovalMessage("");
     setError("");
     setMessage("");
 
@@ -133,8 +146,161 @@ function ClientManagement() {
     }
   }
 
+  useEffect(() => {
+    const dialog = removalDialogRef.current;
+
+    if (pendingRemoval && dialog && !dialog.open) {
+      dialog.showModal();
+    }
+
+    return () => {
+      if (dialog?.open) {
+        dialog.close();
+      }
+    };
+  }, [pendingRemoval]);
+
+  function cancelRemoval() {
+    setPendingRemoval(null);
+  }
+
+  async function confirmRemoval() {
+    if (!pendingRemoval) return;
+
+    const assignment = pendingRemoval;
+    setPendingRemoval(null);
+
+    await handleRemoveAssignment(assignment);
+  }
+
+  async function handleRemoveAssignment(assignment) {
+    if (removingAssignment || assigning || loading) return;
+
+    setRemovalError("");
+    setRemovalMessage("");
+
+
+
+    const assignmentKey =
+      `${assignment.user_id}-${assignment.client_id}`;
+
+    setRemovingAssignment(assignmentKey);
+    setError("");
+    setMessage("");
+
+    try {
+      await removeAnalystFromClient(
+        assignment.user_id,
+        assignment.client_id
+      );
+
+      setAssignments((previous) =>
+        previous.filter(
+          (item) =>
+            !(
+              item.user_id === assignment.user_id &&
+              item.client_id === assignment.client_id
+            )
+        )
+      );
+
+      setRemovalMessage("Analyst access removed successfully.");
+
+      // Refresh the assignment list after the deletion.
+      try {
+        const data = await getClientAssignments();
+        setAssignments(data.assignments || []);
+      } catch {
+        setRemovalMessage(
+          "Access removed successfully. Reload the page " +
+          "to retrieve the latest assignment list."
+        );
+      }
+    } catch (err) {
+      setRemovalError(
+        err.message || "Unable to remove analyst access."
+      );
+    } finally {
+      setRemovingAssignment(null);
+    }
+  }
+
   return (
     <div className="client-management">
+      {pendingRemoval && (
+        <dialog
+          ref={removalDialogRef}
+          className="client-removal-dialog"
+          aria-labelledby="client-removal-title"
+          aria-describedby="client-removal-description"
+          onCancel={(event) => {
+            event.preventDefault();
+            cancelRemoval();
+          }}
+        >
+          <div className="client-removal-header">
+            <h3 id="client-removal-title">
+              Remove Analyst Access?
+            </h3>
+
+            <button
+              type="button"
+              className="client-dialog-close"
+              aria-label="Close confirmation"
+              onClick={cancelRemoval}
+            >
+              ×
+            </button>
+          </div>
+
+          <p id="client-removal-description">
+            You are about to revoke the following
+            client assignment.
+          </p>
+
+          <div className="client-removal-details">
+            <div>
+              <span>Security Analyst</span>
+              <strong>
+                {pendingRemoval.analyst_email}
+              </strong>
+            </div>
+
+            <div>
+              <span>Client Organization</span>
+              <strong>
+                {pendingRemoval.client_name}
+              </strong>
+            </div>
+          </div>
+
+          <p className="client-removal-notice">
+            Existing investigations and assessment history
+            will be preserved. The analyst will lose access
+            to this client's workspace if removal is permitted.
+          </p>
+
+          <div className="client-removal-actions">
+            <button
+              type="button"
+              className="client-dialog-cancel"
+              onClick={cancelRemoval}
+              autoFocus
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              className="client-dialog-confirm"
+              onClick={confirmRemoval}
+            >
+              Remove Access
+            </button>
+          </div>
+        </dialog>
+      )}
+
       <h2>Client Management</h2>
       <p>
         Manage client organizations and analyst assignments.
@@ -235,6 +401,7 @@ function ClientManagement() {
             disabled={
               loading ||
               assigning ||
+              Boolean(removingAssignment) ||
               !selectedAnalystId ||
               !selectedClientId ||
               assignmentExists
@@ -315,6 +482,20 @@ function ClientManagement() {
       <div className="client-management-section">
         <h3>Analyst Assignments</h3>
 
+        <p className="client-management-description">
+          Manage analyst access to client organizations.
+          At least one active analyst must remain assigned
+          when removing access.
+        </p>
+
+        {removalError && (
+          <p role="alert">{removalError}</p>
+        )}
+
+        {removalMessage && (
+          <p role="status">{removalMessage}</p>
+        )}
+
         {loading ? (
           <p className="client-management-empty">
             Loading analyst assignments...
@@ -331,6 +512,7 @@ function ClientManagement() {
                   <th>Analyst</th>
                   <th>Client</th>
                   <th>Assigned At</th>
+                  <th>Action</th>
                 </tr>
               </thead>
 
@@ -344,6 +526,29 @@ function ClientManagement() {
                     <td>
                       {assignment.assigned_at ||
                         "Not available"}
+                    </td>
+
+                    <td>
+                      <button
+                        type="button"
+                        className="client-remove-access"
+                        disabled={
+                          Boolean(removingAssignment) ||
+                          assigning
+                        }
+                        aria-label={
+                          `Remove ${assignment.analyst_email} ` +
+                          `from ${assignment.client_name}`
+                        }
+                        onClick={() =>
+                          setPendingRemoval(assignment)
+                        }
+                      >
+                        {removingAssignment ===
+                          `${assignment.user_id}-${assignment.client_id}`
+                          ? "Removing..."
+                          : "Remove Access"}
+                      </button>
                     </td>
                   </tr>
                 ))}
