@@ -54,6 +54,90 @@ def list_users(admin=Depends(require_admin)):
     }
 
 
+# Prevent routine account deactivation from leaving
+# active clients without coverage or unfinished cases
+# without an active owner.
+def ensure_analyst_can_be_deactivated(
+    connection,
+    user_id,
+):
+    uncovered_clients = connection.execute(
+        """
+        SELECT c.id, c.name
+        FROM analyst_client_assignments a
+        JOIN clients c
+            ON c.id = a.client_id
+        WHERE a.user_id = ?
+          AND c.is_active = 1
+          AND NOT EXISTS (
+              SELECT 1
+              FROM analyst_client_assignments other
+              JOIN users u
+                  ON u.id = other.user_id
+              WHERE other.client_id = c.id
+                AND other.user_id != a.user_id
+                AND u.role = 'analyst'
+                AND u.is_active = 1
+          )
+        ORDER BY c.name
+        """,
+        (user_id,),
+    ).fetchall()
+
+    if uncovered_clients:
+        client_names = ", ".join(
+            row["name"]
+            for row in uncovered_clients
+        )
+
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Cannot deactivate this analyst because "
+                "they are the last active analyst assigned "
+                "to the following client(s): "
+                f"{client_names}. "
+                "Assign another active analyst to each "
+                "affected client before deactivating "
+                "this account."
+            ),
+        )
+
+    unfinished = connection.execute(
+        """
+        SELECT COUNT(DISTINCT c.id) AS total
+        FROM investigation_cases c
+        LEFT JOIN assessment_reports r
+            ON r.case_id = c.id
+        WHERE c.user_id = ?
+          AND (
+              c.status IS NULL
+              OR c.status != 'verified'
+              OR (
+                  r.id IS NOT NULL
+                  AND (
+                      r.status IS NULL
+                      OR r.status != 'approved'
+                  )
+              )
+          )
+        """,
+        (user_id,),
+    ).fetchone()["total"]
+
+    if unfinished > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Cannot deactivate this analyst because "
+                f"they own {unfinished} unfinished "
+                "investigation(s). Complete the "
+                "investigations before deactivating "
+                "this account."
+            ),
+        )
+
+
 # Activate or deactivate an existing user.
 @router.patch("/{user_id}/status")
 def update_user_status(
@@ -107,6 +191,18 @@ def update_user_status(
                     status_code=400,
                     detail="Cannot deactivate the last active administrator",
                 )
+
+        # Apply continuity safeguards only when an
+        # active analyst is being deactivated.
+        if (
+            user["role"] == "analyst"
+            and user["is_active"] == 1
+            and new_status == 0
+        ):
+            ensure_analyst_can_be_deactivated(
+                connection,
+                user_id,
+            )
 
         connection.execute("""
             UPDATE users

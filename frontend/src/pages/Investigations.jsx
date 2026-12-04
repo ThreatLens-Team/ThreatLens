@@ -1,3 +1,4 @@
+import { formatSecurityTimestamp } from "../utils/formatTimestamp";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { investigateClientEvent } from "../services/investigations";
@@ -817,7 +818,7 @@ function Investigations({ event, events = [], onBack, caseRecord }) {
             <div className="investigation-detail-row">
               <span>Timestamp</span>
               <strong>
-                {displayValue(event.timestamp)}
+                {formatSecurityTimestamp(event.timestamp)}
               </strong>
             </div>
 
@@ -884,7 +885,7 @@ function Investigations({ event, events = [], onBack, caseRecord }) {
                       />
 
                       <span className="investigation-timeline-time">
-                        {displayValue(item.timestamp)}
+                        {formatSecurityTimestamp(item.timestamp)}
                       </span>
 
                       <span className="investigation-timeline-content">

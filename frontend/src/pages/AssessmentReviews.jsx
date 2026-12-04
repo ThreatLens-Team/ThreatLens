@@ -1,3 +1,4 @@
+import { formatTimestamp } from "../utils/formatTimestamp";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -316,7 +317,6 @@ function AssessmentReviews({ onAssessmentReviewed }) {
 
   return (
     <div className="assessment-reviews">
-      <h2>Assessment Reviews</h2>
 
       <p className="assessment-description">
         Review security investigation reports submitted by analysts.
@@ -489,7 +489,7 @@ function AssessmentReviews({ onAssessmentReviewed }) {
                     <div>
                       <span>Submitted</span>
                       <strong>
-                        {selectedVersion.submitted_at || "Unknown"}
+                        {formatTimestamp(selectedVersion.submitted_at, { fallback: "Unknown" })}
                       </strong>
                     </div>
                   </div>

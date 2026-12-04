@@ -1,3 +1,4 @@
+import { formatTimestamp } from "../utils/formatTimestamp";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -17,20 +18,6 @@ const STATUS_LABELS = {
   delivery_failed: "Delivery Failed",
 };
 
-function formatDate(value) {
-  if (!value) return "Not available";
-
-  const normalized =
-    value.replace(" ", "T") + "Z";
-
-  const date = new Date(normalized);
-
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return date.toLocaleString();
-}
 
 function AnalystInvitations() {
   const [email, setEmail] = useState("");
@@ -375,11 +362,11 @@ function AnalystInvitations() {
                       </td>
 
                       <td>
-                        {formatDate(item.created_at)}
+                        {formatTimestamp(item.created_at)}
                       </td>
 
                       <td>
-                        {formatDate(item.expires_at)}
+                        {formatTimestamp(item.expires_at)}
                       </td>
 
                       <td>

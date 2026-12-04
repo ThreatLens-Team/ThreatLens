@@ -1,3 +1,4 @@
+import { formatSecurityTimestamp } from "../utils/formatTimestamp";
 import { useMemo, useState } from "react";
 import "./EventTable.css";
 
@@ -115,7 +116,7 @@ function EventTable({
           <tbody>
             {filteredEvents.map((event) => (
               <tr key={event.id}>
-                <td>{event.timestamp}</td>
+                <td>{formatSecurityTimestamp(event.timestamp)}</td>
 		<td className="event-id-cell">
   		  {event.id || "N/A"}
 		</td>
@@ -189,5 +190,3 @@ function EventTable({
 }
 
 export default EventTable;
-
-

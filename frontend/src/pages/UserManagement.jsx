@@ -1,3 +1,4 @@
+import { formatTimestamp } from "../utils/formatTimestamp";
 
 import { useEffect, useState } from "react";
 import {
@@ -91,7 +92,6 @@ function UserManagement({ currentUser }) {
 
   return (
     <div className="user-management">
-      <h2>User Management</h2>
       <p>
         Invite analysts, view registered accounts, and manage
         account access.
@@ -169,7 +169,7 @@ function UserManagement({ currentUser }) {
                       </td>
 
                       <td>
-                        {user.created_at || "Not available"}
+                        {formatTimestamp(user.created_at)}
                       </td>
 
                       <td>

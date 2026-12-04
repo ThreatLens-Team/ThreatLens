@@ -301,7 +301,6 @@ function ClientManagement() {
         </dialog>
       )}
 
-      <h2>Client Management</h2>
       <p>
         Manage client organizations and analyst assignments.
       </p>
