@@ -199,10 +199,21 @@ def transform_splunk_event(raw: dict[str, Any], client_id: int, key: bytes, *, t
 
 
 def _normal(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+    stored = dict(row)
+
+    geo_status = stored.get('geo_status') or 'UNKNOWN'
+    geo_country = (
+        stored.get('geo_country')
+        if geo_status == 'VERIFIED'
+        else None
+    )
+
     return {
         'ref': row['event_id'], 'type': row['event_type'], 'result': row['result'],
         'epoch': row['event_epoch'], 'account': row['account_token'],
         'source': row['source_token'], 'privilege': row['privilege'],
+        'geo_country': geo_country,
+        'geo_status': geo_status,
     }
 
 

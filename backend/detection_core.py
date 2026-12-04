@@ -215,6 +215,43 @@ def detect_patterns_normalized(normalized: list[dict[str, Any]]) -> list[dict[st
                     'within 5 minutes; compromise is not confirmed.', 'T1110'
                 )
 
+    # Phase 7: rapid cross-country authentication.
+    # Only verified geographic evidence can trigger this rule.
+    # Country changes alone do not establish impossible travel.
+    for account, activity in by_account.items():
+        verified_logins = [
+            e for e in activity
+            if e['type'] == 'LOGIN_SUCCESS'
+            and e['result'] == 'SUCCESS'
+            and e.get('geo_status') == 'VERIFIED'
+            and isinstance(e.get('geo_country'), str)
+            and e['geo_country'].strip()
+        ]
+
+        verified_logins.sort(key=lambda e: (e['epoch'], e['ref']))
+
+        for index, current in enumerate(verified_logins):
+            previous = next((
+                e for e in reversed(verified_logins[:index])
+                if current['epoch'] - e['epoch'] <= WINDOW_5M
+                and e['geo_country'].strip().casefold()
+                    != current['geo_country'].strip().casefold()
+            ), None)
+
+            if previous is None:
+                continue
+
+            detections[('cross_country', account, current['ref'])] = _detection(
+                'RAPID_CROSS_COUNTRY_LOGINS',
+                account,
+                [previous, current],
+                'MEDIUM',
+                'Successful logins for one account were observed from '
+                'different verified countries within 5 minutes; '
+                'account compromise and travel feasibility are not established.',
+                ''
+            )
+
     for source, activity in by_source.items():
         source_failures = [e for e in activity if e['type'] == 'LOGIN_FAILURE' and e['account']]
         episodes = []
