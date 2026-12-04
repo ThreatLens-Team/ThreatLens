@@ -5,6 +5,7 @@ import {
   updateUserStatus,
 } from "../services/adminUsers";
 
+import AnalystInvitations from "../components/AnalystInvitations";
 import "./UserManagement.css";
 
 function UserManagement({ currentUser }) {
@@ -92,12 +93,14 @@ function UserManagement({ currentUser }) {
     <div className="user-management">
       <h2>User Management</h2>
       <p>
-        View registered ThreatLens accounts and manage
+        Invite analysts, view registered accounts, and manage
         account access.
       </p>
 
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
+
+      <AnalystInvitations />
 
       <div className="user-management-section">
         <div className="user-management-header">

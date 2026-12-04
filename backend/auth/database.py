@@ -40,6 +40,110 @@ def initialize_database():
             )
         """)
 
+
+        # ------------------------------------------
+        # Secure Analyst Invitations
+        # ------------------------------------------
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS analyst_invitations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                email TEXT NOT NULL COLLATE NOCASE
+                    CHECK(length(email) BETWEEN 3 AND 254),
+
+                token_hash TEXT NOT NULL UNIQUE
+                    CHECK(length(token_hash) = 64),
+
+                invited_by INTEGER NOT NULL,
+
+                created_at TEXT NOT NULL
+                    DEFAULT CURRENT_TIMESTAMP,
+
+                expires_at TEXT NOT NULL,
+
+                used_at TEXT,
+
+                revoked_at TEXT,
+
+                activated_user_id INTEGER UNIQUE,
+
+                delivery_status TEXT NOT NULL
+                    DEFAULT 'pending'
+                    CHECK(delivery_status IN (
+                        'pending',
+                        'sent',
+                        'failed'
+                    )),
+
+                sent_at TEXT,
+
+                CHECK(expires_at > created_at),
+
+                CHECK(
+                    used_at IS NULL
+                    OR revoked_at IS NULL
+                ),
+
+                CHECK(
+                    (used_at IS NULL
+                        AND activated_user_id IS NULL)
+                    OR
+                    (used_at IS NOT NULL
+                        AND activated_user_id IS NOT NULL)
+                ),
+
+                FOREIGN KEY (invited_by)
+                    REFERENCES users(id)
+                    ON DELETE RESTRICT,
+
+                FOREIGN KEY (activated_user_id)
+                    REFERENCES users(id)
+                    ON DELETE RESTRICT
+            )
+        """)
+
+        # Prevent multiple outstanding invitations
+        # for the same email address.
+        # Expired invitations must be retired before
+        # issuing replacement invitations.
+
+        connection.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_analyst_invitations_outstanding_email
+            ON analyst_invitations(email)
+            WHERE used_at IS NULL
+              AND revoked_at IS NULL
+        """)
+
+        # Support efficient invitation listing and
+        # expiration checks.
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS
+                idx_analyst_invitations_expiration
+            ON analyst_invitations(expires_at)
+        """)
+
+
+        # Invitation endpoint rate limiting.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS invitation_rate_limits (
+                scope TEXT NOT NULL,
+                window_start INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0
+                    CHECK(attempts >= 0),
+
+                PRIMARY KEY (scope, window_start)
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS
+                idx_invitation_rate_limits_window
+            ON invitation_rate_limits(window_start)
+        """)
+
         # Client companies monitored by ThreatLens.
         connection.execute("""
             CREATE TABLE IF NOT EXISTS clients (

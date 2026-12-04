@@ -166,6 +166,12 @@ def send_notification(recipient, notification_type):
         notification_type,
     )
 
+    return send_email_message(message)
+
+
+def send_email_message(message):
+    """Deliver a prepared email using the existing SMTP configuration."""
+
     ssl_context = ssl.create_default_context(
         cafile=certifi.where()
     )
