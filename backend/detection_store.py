@@ -20,6 +20,8 @@ from detection_core import (
     detect_patterns_normalized,
 )
 
+from detection_geo import validate_geo_evidence
+
 DB_FILE = Path(__file__).with_name('detection_state.sqlite3')
 KEY_FILE = Path(__file__).with_name('.detection_hmac_key')
 
@@ -85,6 +87,8 @@ def initialize(path: Path = DB_FILE) -> None:
             account_token TEXT,
             source_token TEXT,
             privilege TEXT NOT NULL DEFAULT 'unknown',
+            geo_country TEXT,
+            geo_status TEXT NOT NULL DEFAULT 'UNKNOWN',
             PRIMARY KEY(client_id,event_id)
         );
         CREATE INDEX IF NOT EXISTS idx_iam_events_time
@@ -118,6 +122,27 @@ def initialize(path: Path = DB_FILE) -> None:
         );
         ''')
 
+        # Upgrade databases created before geographic enrichment.
+        # Existing IAM events and checkpoints are preserved.
+        columns = {
+            row['name']
+            for row in conn.execute(
+                'PRAGMA table_info(iam_event_records)'
+            )
+        }
+
+        if 'geo_country' not in columns:
+            conn.execute(
+                'ALTER TABLE iam_event_records '
+                'ADD COLUMN geo_country TEXT'
+            )
+
+        if 'geo_status' not in columns:
+            conn.execute(
+                "ALTER TABLE iam_event_records "
+                "ADD COLUMN geo_status TEXT NOT NULL DEFAULT 'UNKNOWN'"
+            )
+
 
 def checkpoint(client_id: int, path: Path = DB_FILE) -> int | None:
     with db_connect(path) as conn:
@@ -132,7 +157,7 @@ def _digest(key: bytes, client_id: int, label: str, text: str | None) -> str | N
     return hmac.new(key, data, hashlib.sha256).hexdigest()
 
 
-def transform_splunk_event(raw: dict[str, Any], client_id: int, key: bytes) -> dict[str, Any]:
+def transform_splunk_event(raw: dict[str, Any], client_id: int, key: bytes, *, trusted_source: bool = False) -> dict[str, Any]:
     """Validate Splunk record and minimize the durable representation."""
     cd = raw.get('_cd')
     if not isinstance(cd, str) or not cd.strip():
@@ -149,6 +174,11 @@ def transform_splunk_event(raw: dict[str, Any], client_id: int, key: bytes) -> d
     if account in ('', 'unknown', 'none', 'null'):
         account = ''
     source = _source(raw.get('source_ip'))
+    geo = validate_geo_evidence(
+        raw.get('source_ip'),
+        raw.get('Country'),
+        trusted_source=trusted_source,
+    )
     try:
         event_epoch = _epoch({'_time': raw.get('tl_event_epoch') or raw.get('_time')})
     except (TypeError, ValueError):
@@ -163,6 +193,8 @@ def transform_splunk_event(raw: dict[str, Any], client_id: int, key: bytes) -> d
         'account_token': _digest(key, client_id, 'account', account),
         'source_token': _digest(key, client_id, 'source', source),
         'privilege': 'unknown',  # Never infer account privilege from unverified raw role.
+        'geo_country': geo['country'],
+        'geo_status': geo['geo_status'],
     }
 
 
@@ -229,10 +261,23 @@ def save_chunk_and_advance(client_id: int, rows: list[dict[str, Any]], new_check
         for event in rows:
             if event['client_id'] != client_id:
                 raise ValueError('Cross-client event rejected')
+            # Older event records may not contain geographic fields.
+            persisted_event = dict(event)
+            persisted_event.setdefault('geo_country', None)
+            persisted_event.setdefault('geo_status', 'UNKNOWN')
+
+            # Geographic location must remain unknown unless verified.
+            if persisted_event['geo_status'] != 'VERIFIED':
+                persisted_event['geo_country'] = None
+            elif not persisted_event['geo_country']:
+                raise ValueError('Verified geographic evidence requires a country')
+
             result = conn.execute('''INSERT OR IGNORE INTO iam_event_records
-              (client_id,event_id,index_epoch,event_epoch,event_type,result,account_token,source_token,privilege)
+              (client_id,event_id,index_epoch,event_epoch,event_type,result,
+               account_token,source_token,privilege,geo_country,geo_status)
               VALUES (:client_id,:event_id,:index_epoch,:event_epoch,:event_type,:result,
-                      :account_token,:source_token,:privilege)''', event)
+                      :account_token,:source_token,:privilege,:geo_country,:geo_status)''',
+                      persisted_event)
             if result.rowcount:
                 new_refs.append(event['event_id'])
                 if event['event_epoch'] is not None:

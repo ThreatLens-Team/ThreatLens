@@ -37,7 +37,9 @@ VET_CLINIC_SEARCH = (
     'sourcetype="threatlens:iam:json" '
     'earliest=0 _index_earliest={start} _index_latest={end} '
     '| eval tl_event_epoch=tonumber(_time), tl_index_epoch=tonumber(_indextime) '
-    '| fields _cd tl_event_epoch tl_index_epoch event_type email user_id result source_ip '
+    '| eval Country=null() '
+    '| iplocation source_ip '
+    '| fields _cd tl_event_epoch tl_index_epoch event_type email user_id result source_ip Country '
     '| sort 0 tl_index_epoch _cd'
 )
 
