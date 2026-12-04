@@ -13,9 +13,9 @@ import { getClientCases, openClientCase } from "./services/cases";
 
 import ClientManagement from "./pages/ClientManagement";
 
-import AdminDashboard from "./pages/AdminDashboard";
 import UserManagement from "./pages/UserManagement";
 import AssessmentReviews from "./pages/AssessmentReviews";
+import { getPendingAssessments } from "./services/assessmentReviews";
 
 import "./App.css";
 
@@ -50,12 +50,21 @@ function normalizeEvent(event, clientId) {
 
 function App() {
   const [user, setUser] = useState(null);
+
+  const [pendingAssessmentCount, setPendingAssessmentCount] =
+    useState(null);
+
+  const [assessmentRefreshVersion, setAssessmentRefreshVersion] =
+    useState(0);
   const [authLoading, setAuthLoading] = useState(true);
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [authError, setAuthError] = useState("");
 
   const [apiStatus, setApiStatus] = useState("Checking...");
   const [currentPage, setCurrentPage] = useState("overview");
+
+  const [eventTableRequest, setEventTableRequest] = useState(null);
+  const eventTableRef = useRef(null);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [selectedCase, setSelectedCase] = useState(null);
 
@@ -97,6 +106,58 @@ function App() {
       active = false;
     };
   }, []);
+
+  // Refresh the administrator's pending assessment counter.
+  useEffect(() => {
+    setPendingAssessmentCount(null);
+
+    if (user?.role !== "admin") return;
+
+    const controller = new AbortController();
+    let requesting = false;
+
+    async function refreshPendingCount() {
+      if (requesting || controller.signal.aborted) return;
+
+      requesting = true;
+
+      try {
+        const data = await getPendingAssessments(
+          controller.signal
+        );
+
+        if (controller.signal.aborted) return;
+
+        if (!Array.isArray(data.assessments)) {
+          throw new Error("Invalid assessment response");
+        }
+
+        setPendingAssessmentCount(data.assessments.length);
+      } catch {
+        if (!controller.signal.aborted) {
+          setPendingAssessmentCount(null);
+        }
+      } finally {
+        requesting = false;
+      }
+    }
+
+    refreshPendingCount();
+
+    const intervalId = setInterval(
+      refreshPendingCount,
+      15000
+    );
+
+    return () => {
+      clearInterval(intervalId);
+      controller.abort();
+    };
+  }, [user, assessmentRefreshVersion]);
+
+  const handleAssessmentReviewed = () => {
+    setAssessmentRefreshVersion((version) => version + 1);
+  };
 
   // Preserve the existing backend health check.
   useEffect(() => {
@@ -234,6 +295,8 @@ function App() {
   }, [user, selectedClientId]);
 
   const handleLogin = (authenticatedUser) => {
+    setPendingAssessmentCount(null);
+    setEventTableRequest(null);
     setUser(authenticatedUser);
     setAuthError("");
     setCurrentPage("overview");
@@ -247,6 +310,8 @@ function App() {
 
     try {
       await logout();
+      setPendingAssessmentCount(null);
+      setEventTableRequest(null);
       activeClientRef.current = "";
       setUser(null);
       setClients([]);
@@ -264,6 +329,7 @@ function App() {
   };
 
   const handleClientChange = (event) => {
+    setEventTableRequest(null);
     const nextId = event.target.value;
     activeClientRef.current = nextId;
     setSelectedClientId(nextId);
@@ -282,6 +348,7 @@ function App() {
       ...current.filter((item) => item.id !== caseRecord.id),
     ]);
 
+    setEventTableRequest(null);
     setSelectedCase(caseRecord);
     setSelectedEvent(
       normalizeEvent(caseRecord.event, Number(caseRecord.client_id))
@@ -317,14 +384,36 @@ function App() {
     setCurrentPage("investigations");
   };
 
+  const handleOverviewCard = (severity) => {
+    setEventTableRequest((previous) => ({
+      severity,
+      revision: (previous?.revision || 0) + 1,
+    }));
+  };
+
+  useEffect(() => {
+    if (!eventTableRequest || currentPage !== "overview") return;
+
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    eventTableRef.current?.scrollIntoView({
+      behavior: reducedMotion ? "instant" : "smooth",
+      block: "start",
+    });
+  }, [eventTableRequest, currentPage]);
+
   const handleNavigate = (page) => {
     const allowedPages = ["overview", "investigations"];
 
     if (user?.role === "admin") {
-      allowedPages.push("admin", "client-management","user-management", "assessment-reviews" );
+      allowedPages.push("client-management", "user-management", "assessment-reviews");
     }
 
     if (!allowedPages.includes(page)) return;
+
+    setEventTableRequest(null);
 
     setSelectedEvent(null);
     setSelectedCase(null);
@@ -361,7 +450,6 @@ function App() {
     return { ...event, status: workflowStatus };
   });
   const isAdminPage = [
-    "admin",
     "client-management",
     "user-management",
     "assessment-reviews",
@@ -382,6 +470,11 @@ function App() {
     <div className="app-layout">
       <Sidebar
         user={user}
+        pendingAssessmentCount={
+          user.role === "admin"
+            ? pendingAssessmentCount
+            : null
+        }
         currentPage={currentPage}
         onNavigate={handleNavigate}
         onLogout={handleLogout}
@@ -402,8 +495,6 @@ function App() {
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>
           {currentPage === "overview"
             ? "Security Overview"
-            : currentPage === "admin"
-            ? "Administration"
             : currentPage === "client-management"
             ? "Client Management"
             : currentPage === "user-management"
@@ -484,9 +575,7 @@ function App() {
               </p>
             )}
 
-          {currentPage === "admin" && user.role === "admin" ? (
-            <AdminDashboard />
-          ) : currentPage === "client-management" &&
+          {currentPage === "client-management" &&
             user.role === "admin" ? (
             <ClientManagement />
           ) : currentPage === "user-management" &&
@@ -494,7 +583,9 @@ function App() {
             <UserManagement currentUser={user}/>
           ) : currentPage === "assessment-reviews" &&
             user.role === "admin" ? (
-            <AssessmentReviews />
+            <AssessmentReviews
+              onAssessmentReviewed={handleAssessmentReviewed}
+            />
           ) : currentPage === "overview" ? (
             <>
               <h2 className="tl-overview-section-title">
@@ -524,12 +615,16 @@ function App() {
                       title="Total IAM Events"
                       value={String(events.length)}
                       subtitle="Events returned by this client API"
+                      onClick={() => handleOverviewCard("All")}
+                      actionLabel="View all events"
                     />
                     <StatCard
 		      title="Suspicious Events"
                       value={String(suspiciousCount)}
                       subtitle="High-risk security events"
-                      variant="danger"
+                      onClick={() => handleOverviewCard("High")}
+                      actionLabel="View high-risk events"
+                      variant={suspiciousCount > 0 ? "danger" : "default"}
                     />
                     <StatCard
                       title="Active Investigations"
@@ -539,6 +634,8 @@ function App() {
                           : String(activeInvestigationsCount)
                       }
                       subtitle="Investigating or awaiting review"
+                      onClick={() => handleNavigate("investigations")}
+                      actionLabel="View investigations"
                     />
                   </div>
 
@@ -562,12 +659,18 @@ function App() {
                     </p>
                   )}
 
-                  <EventTable
-                    key={selectedClientId}
-                    events={overviewEvents}
-                    onInvestigate={handleInvestigate}
-                    source={eventSource}
-                  />
+                  <div
+                    ref={eventTableRef}
+                    style={{ scrollMarginTop: 24 }}
+                  >
+                    <EventTable
+                      key={`${selectedClientId}:${eventTableRequest?.revision || 0}`}
+                      events={overviewEvents}
+                      onInvestigate={handleInvestigate}
+                      source={eventSource}
+                      initialSeverity={eventTableRequest?.severity || "All"}
+                    />
+                  </div>
                 </>
               )}
             </>

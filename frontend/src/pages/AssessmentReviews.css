@@ -351,3 +351,10 @@
   outline: 2px solid #a47432;
   outline-offset: 2px;
 }
+
+
+/* Smooth scrolling to the selected assessment */
+
+.assessment-detail {
+  scroll-margin-top: 24px;
+}

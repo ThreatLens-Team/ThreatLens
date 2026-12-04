@@ -1,9 +1,14 @@
 import { useMemo, useState } from "react";
 import "./EventTable.css";
 
-function EventTable({ events = [], onInvestigate, source = "" }) {
+function EventTable({
+  events = [],
+  onInvestigate,
+  source = "",
+  initialSeverity = "All",
+}) {
   const [search, setSearch] = useState("");
-  const [severity, setSeverity] = useState("All");
+  const [severity, setSeverity] = useState(initialSeverity);
   const [eventType, setEventType] = useState("All");
 
   const eventTypes = [

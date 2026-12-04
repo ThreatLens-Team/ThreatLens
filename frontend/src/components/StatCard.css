@@ -32,4 +32,64 @@
   .stat-card--danger .stat-card-subtitle {
     color: #e57373;
   }
-  
+
+
+/* Interactive overview statistic cards */
+
+.stat-card--interactive {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s ease;
+}
+
+.stat-card--interactive:hover {
+  background: #222;
+  border-color: #555;
+  transform: translateY(-2px);
+}
+
+.stat-card--interactive.stat-card--danger:hover {
+  border-color: #925050;
+}
+
+.stat-card--interactive:focus-visible {
+  outline: 2px solid #6fa6ff;
+  outline-offset: 3px;
+}
+
+.stat-card--interactive .stat-card-value {
+  display: block;
+}
+
+.stat-card-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  color: #aaa;
+  font-size: 12px;
+}
+
+.stat-card--danger .stat-card-action {
+  color: #e57373;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stat-card--interactive {
+    transition: none;
+  }
+
+  .stat-card--interactive:hover {
+    transform: none;
+  }
+}

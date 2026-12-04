@@ -7,6 +7,7 @@ function Sidebar({
   user,
   onLogout,
   logoutLoading,
+  pendingAssessmentCount = null,
 }) {
   const userEmail = user?.email || "Unknown user";
   const userRole = user?.role || "analyst";
@@ -43,11 +44,12 @@ function Sidebar({
 
           <button
             type="button"
-            className="nav-item"
+            className="nav-item nav-item--planned"
             disabled
-            title="Coming in a future milestone"
+            title="Planned for a future milestone"
           >
-            Security Analytics
+            <span>Security Analytics</span>
+            <span className="nav-planned-label">Planned</span>
           </button>
 
           <button
@@ -62,11 +64,12 @@ function Sidebar({
 
           <button
             type="button"
-            className="nav-item"
+            className="nav-item nav-item--planned"
             disabled
-            title="Coming in a future milestone"
+            title="Planned for a future milestone"
           >
-            Settings
+            <span>Settings</span>
+            <span className="nav-planned-label">Planned</span>
           </button>
         </nav>
       </div>
@@ -75,15 +78,6 @@ function Sidebar({
           <p className="sidebar-label">ADMINISTRATION</p>
 
           <nav className="sidebar-nav">
-            <button
-              type="button"
-              className={`nav-item ${
-                currentPage === "admin" ? "active" : ""
-              }`}
-              onClick={() => onNavigate("admin")}
-            >
-              Admin Dashboard
-            </button>
             <button
               type="button"
               className={`nav-item ${
@@ -107,12 +101,24 @@ function Sidebar({
 
             <button
               type="button"
-              className={`nav-item ${
+              className={`nav-item nav-item--counter ${
                 currentPage === "assessment-reviews" ? "active" : ""
               }`}
               onClick={() => onNavigate("assessment-reviews")}
             >
-              Assessment Reviews
+              <span>Assessment Reviews</span>
+
+              {pendingAssessmentCount > 0 && (
+                <span
+                  className="nav-pending-count"
+                  aria-label={`${pendingAssessmentCount} pending assessments`}
+                  title={`${pendingAssessmentCount} assessments awaiting review`}
+                >
+                  {pendingAssessmentCount > 99
+                    ? "99+"
+                    : pendingAssessmentCount}
+                </span>
+              )}
             </button>
 
 
