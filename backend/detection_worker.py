@@ -39,7 +39,7 @@ VET_CLINIC_SEARCH = (
     '| eval tl_event_epoch=tonumber(_time), tl_index_epoch=tonumber(_indextime) '
     '| eval Country=null() '
     '| iplocation source_ip '
-    '| fields _cd tl_event_epoch tl_index_epoch event_type email user_id result source_ip Country '
+    '| fields _cd tl_event_epoch tl_index_epoch event_type email user_id result source_ip Country user_type reason http_status '
     '| sort 0 tl_index_epoch _cd'
 )
 
@@ -184,7 +184,7 @@ def process_once(fetch, *, client_id: int, key: bytes,
     while start < finish:
         end = min(start + slice_seconds, finish)
         raw_rows = fetch(start, end)
-        transformed = [transform_splunk_event(row, client_id, key) for row in raw_rows]
+        transformed = [transform_splunk_event(row, client_id, key, trusted_source=True) for row in raw_rows]
         # Detect improperly scoped or corrupted search results before checkpointing.
         if any(not start <= row['index_epoch'] < end for row in transformed):
             raise RuntimeError('Splunk returned an out-of-window event; cursor not advanced')
