@@ -27,6 +27,8 @@ SESSION_HOURS = 8
 IS_LOCAL = os.getenv("THREATLENS_ENV", "local") == "local"
 
 ALLOWED_ORIGINS = {
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
     "http://localhost:5173",
     "http://localhost:8000",
     "http://127.0.0.1:8000",

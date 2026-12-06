@@ -28,7 +28,13 @@ function EventTable({
         String(event.id).toLowerCase().includes(searchText);
 
       const matchesSeverity =
-        severity === "All" || event.severity === severity;
+        severity === "All" ||
+        (severity === "Detected"
+          ? event.recordKind === "detection"
+          : severity === "None"
+            ? event.recordKind !== "detection"
+            : event.recordKind === "detection" &&
+              event.severity === severity);
 
       const matchesEventType =
         eventType === "All" || event.eventType === eventType;
@@ -45,11 +51,11 @@ function EventTable({
     <section className="events-panel">
       <div className="events-header">
         <div>
-          <h3>Recent Security Events</h3>
+          <h3>Recent Security Activity</h3>
           <p>
             {source === "demo"
               ? "Demonstration IAM activity — sample events"
-              : "Security events for the selected client"}
+              : "IAM events and detected attack patterns for the selected client"}
           </p>
         </div>
 
@@ -64,20 +70,6 @@ function EventTable({
       </div>
 
       <div className="events-toolbar">
-        <label htmlFor="severity-filter">
-          Severity:
-        </label>
-
-        <select
-          id="severity-filter"
-          value={severity}
-          onChange={(event) => setSeverity(event.target.value)}
-        >
-          <option value="All">All severities</option>
-          <option value="High">High</option>
-          <option value="Medium">Medium</option>
-          <option value="Low">Low</option>
-        </select>
 
         <label htmlFor="event-type-filter">
           Event Type:
@@ -95,7 +87,24 @@ function EventTable({
           ))}
         </select>
 
-        <span>{filteredEvents.length} events</span>
+        <label htmlFor="severity-filter">
+          Severity:
+        </label>
+
+        <select
+          id="severity-filter"
+          value={severity}
+          onChange={(event) => setSeverity(event.target.value)}
+        >
+          <option value="All">All severities</option>
+          <option value="Detected">Detected attacks</option>
+          <option value="None">None</option>
+          <option value="Low">Low</option>
+          <option value="Medium">Medium</option>
+          <option value="High">High</option>
+        </select>
+
+        <span>{filteredEvents.length} records</span>
       </div>
 
       <div className="events-table-scroll">
@@ -107,8 +116,8 @@ function EventTable({
               <th>Event Type</th>
               <th>Username</th>
               <th>Source IP</th>
-              <th>Severity</th>
               <th>Status</th>
+              <th>Severity</th>
               <th>Action</th>
             </tr>
           </thead>
@@ -127,14 +136,6 @@ function EventTable({
                 <td>{event.username}</td>
 
                 <td>{event.sourceIP}</td>
-
-                <td>
-                  <span
-                    className={`severity-badge severity-${event.severity.toLowerCase()}`}
-                  >
-                    {event.severity}
-                  </span>
-                </td>
                 <td>
         <span
           className={`tl-event-status tl-event-status-${String(
@@ -148,29 +149,33 @@ function EventTable({
           {event.status || "Open"}
         </span>
     </td>
-                <td className="events-action-cell">
-        {event.severity === "High" ||
-        event.severity === "Medium" ? (
-             <button
-                 type="button"
-                 className="investigate-btn"
-                       onClick={() => onInvestigate(event)}
-             >
-                {["Pending", "Review", "Verified"].includes(
-                        event.status
-                      )
-                        ? "View Case"
-                        : "Investigate"}
-                     </button>
-                   ) : (
-                     <span
-                       className="events-action-ellipsis"
-                       title="Not recommended for investigation. Use New Investigation to select this event manually."
-                       aria-label="No recommended investigation action"
-             >
-               ...
-                  </span>
-        )}
+                <td>
+                  {event.recordKind === "detection" ? (
+                    <span
+                      className={`severity-badge severity-${String(
+                        event.severity
+                      ).toLowerCase()}`}
+                    >
+                      {event.severity}
+                    </span>
+                  ) : (
+                    "None"
+                  )}
+                </td>
+
+                <td>
+                  {event.recordKind === "detection" &&
+                  event.detectionId ? (
+                    <button
+                      type="button"
+                      className="event-investigate-button"
+                      onClick={() => onInvestigate?.(event)}
+                    >
+                      Investigate
+                    </button>
+                  ) : (
+                    "—"
+                  )}
                 </td>
               </tr>
             ))}

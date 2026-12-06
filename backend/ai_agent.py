@@ -4,6 +4,11 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
+from investigation_format import (
+    RESPONSE_FORMAT,
+    FORMAT_INSTRUCTIONS,
+    render_assessment,
+)
 
 
 ENV_FILE = Path(__file__).with_name(".env")
@@ -78,19 +83,21 @@ async def investigate_event(event: dict) -> str:
 
     client = AsyncOpenAI(
         api_key=api_key,
-        timeout=30.0,
+        timeout=120.0,
         max_retries=2,
     )
 
     response = await client.responses.create(
         model=MODEL,
-        instructions=INSTRUCTIONS,
+        instructions=INSTRUCTIONS + FORMAT_INSTRUCTIONS,
         input=json.dumps(event),
-        max_output_tokens=600,
+        max_output_tokens=5000,
+        text={"format": RESPONSE_FORMAT},
+        reasoning={"effort": "medium"},
         store=False,
     )
 
     if not response.output_text:
         raise RuntimeError("No investigation text returned")
 
-    return response.output_text
+    return render_assessment(response.output_text)

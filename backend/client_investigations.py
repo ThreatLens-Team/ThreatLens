@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import secrets
 import time
 
@@ -17,6 +18,12 @@ from auth.database import get_connection
 from auth.routes import get_current_user, check_request_origin
 from client_events import get_authorized_client, get_client_events
 from ai_agent import investigate_event
+from detection_ai_agent import investigate_detection
+from detection_ai_context import build_detection_ai_context
+from ai_severity_store import evidence_snapshot
+from detection_store import DB_FILE, db_connect
+from detection_severity_persistence import save_advisory_review
+from detection_ip_context import enrich_detection_ip_context
 
 from privacy_scenarios import build_privacy_safe_scenario
 from scenario_severity import classify_scenario
@@ -95,6 +102,7 @@ async def investigate_client_event(
                 user_id,
                 client_id,
                 event_id,
+                detection_id,
                 event_snapshot,
                 status,
                 ai_result,
@@ -171,76 +179,120 @@ async def investigate_client_event(
             (token, now, case_id),
         )
 
+    severity_review = None
+    expected_severity_digest = None
+    severity_review_status = "not_applicable"
+    severity_enabled = (
+        os.getenv("THREATLENS_AI_SEVERITY_REVIEWS_ENABLED") == "1"
+    )
+
     try:
-        # Use the trusted event snapshot saved when
-        # the analyst originally opened this case.
-        event = json.loads(event_snapshot)
+        # New detection cases use correlated evidence.
+        # Historical cases retain their previous event analysis path.
+        if case["detection_id"]:
+            if severity_enabled:
+                with db_connect(DB_FILE) as evidence_db:
+                    expected_severity_digest = evidence_snapshot(
+                        evidence_db,
+                        client_id,
+                        case["detection_id"],
+                    )["evidence_digest"]
 
-        if not isinstance(event, dict):
-            raise RuntimeError("Invalid saved event snapshot")
-
-        source = "saved_case_snapshot"
-        observed_events = []
-
-        # Prefer current authorized client event data
-        # when it is still available.
-        try:
-            data = get_client_events(
-                client_id=client_id,
-                user=user,
+            ai_payload = build_detection_ai_context(
+                client_id,
+                case["detection_id"],
             )
 
-            current_event = next(
-                (
-                    item for item in data["events"]
-                    if item["id"] == payload.event_id
-                ),
-                None,
+            ai_payload = enrich_detection_ip_context(
+                ai_payload,
+                client_id,
+                case["detection_id"],
+                user,
             )
 
-            if current_event is not None:
-                event = current_event
-                source = data["source"]
-                observed_events = data["events"]
+            source = "persisted_detection_evidence"
 
-        except HTTPException as error:
-            if error.status_code in (401, 403):
-                raise
+            if severity_enabled:
+                review_result = await investigate_detection(
+                    ai_payload,
+                    include_severity_review=True,
+                )
+                investigation = review_result["investigation"]
+                severity_review = review_result["severity_review"]
+            else:
+                investigation = await investigate_detection(
+                    ai_payload
+                )
+        else:
+            # Use the trusted event snapshot saved when
+            # the analyst originally opened this case.
+            event = json.loads(event_snapshot)
 
-            logger.warning(
-                "Current event retrieval unavailable; using case snapshot",
-                exc_info=True,
+            if not isinstance(event, dict):
+                raise RuntimeError("Invalid saved event snapshot")
+
+            source = "saved_case_snapshot"
+            observed_events = []
+
+            # Prefer current authorized client event data
+            # when it is still available.
+            try:
+                data = get_client_events(
+                    client_id=client_id,
+                    user=user,
+                )
+
+                current_event = next(
+                    (
+                        item for item in data["events"]
+                        if item["id"] == payload.event_id
+                    ),
+                    None,
+                )
+
+                if current_event is not None:
+                    event = current_event
+                    source = data["source"]
+                    observed_events = data["events"]
+
+            except HTTPException as error:
+                if error.status_code in (401, 403):
+                    raise
+
+                logger.warning(
+                    "Current event retrieval unavailable; using case snapshot",
+                    exc_info=True,
+                )
+
+            except Exception:
+                logger.warning(
+                    "Current event retrieval unavailable; using case snapshot",
+                    exc_info=True,
+                )
+
+
+            # Convert the security event into a privacy-safe scenario.
+            # Do not forward raw descriptions, usernames, IP
+            # addresses, company information, or exact timestamps.
+
+            verified_context = derive_authentication_context(
+                event, observed_events
+            )
+            scenario = build_privacy_safe_scenario(
+                event, verified_context=verified_context
             )
 
-        except Exception:
-            logger.warning(
-                "Current event retrieval unavailable; using case snapshot",
-                exc_info=True,
-            )
+            # Calculate a preliminary severity using verified
+            # scenario indicators. Missing context stays Unknown.
+            severity_assessment = classify_scenario(scenario)
 
+            # Send only approved scenario information to OpenAI.
+            ai_payload = {
+                **scenario,
+                "severity_assessment": severity_assessment,
+            }
 
-        # Convert the security event into a privacy-safe scenario.
-        # Do not forward raw descriptions, usernames, IP
-        # addresses, company information, or exact timestamps.
-
-        verified_context = derive_authentication_context(
-            event, observed_events
-        )
-        scenario = build_privacy_safe_scenario(
-            event, verified_context=verified_context
-        )
-
-        # Calculate a preliminary severity using verified
-        # scenario indicators. Missing context stays Unknown.
-        severity_assessment = classify_scenario(scenario)
-
-        # Send only approved scenario information to OpenAI.
-        ai_payload = {
-            **scenario,
-            "severity_assessment": severity_assessment,
-        }
-
-        investigation = await investigate_event(ai_payload)
+            investigation = await investigate_event(ai_payload)
 
 
         if (
@@ -274,6 +326,41 @@ async def investigate_client_event(
                 status_code=409,
                 detail="Investigation changed while AI analysis was running",
             )
+
+        # The existing investigation must save successfully first.
+        # Severity reviews remain advisory until a separate
+        # server-side escalation policy is implemented.
+        if severity_review is not None:
+            try:
+                saved_review = save_advisory_review(
+                    client_id=client_id,
+                    detection_id=case["detection_id"],
+                    case_id=case_id,
+                    generation_token=token,
+                    expected_evidence_digest=expected_severity_digest,
+                    severity_review=severity_review,
+                )
+
+                severity_review_status = saved_review["disposition"]
+
+            except ValueError as error:
+                severity_review_status = (
+                    "stale"
+                    if "stale" in str(error).lower()
+                    else "unavailable"
+                )
+                logger.warning(
+                    "AI severity review not recorded for case %s: %s",
+                    case_id,
+                    type(error).__name__,
+                )
+
+            except Exception:
+                severity_review_status = "unavailable"
+                logger.exception(
+                    "AI severity review persistence failed for case %s",
+                    case_id,
+                )
 
     except HTTPException:
         release_generation_claim(case_id, token)
@@ -309,4 +396,5 @@ async def investigate_client_event(
         "source": source,
         "investigation": investigation,
         "cached": False,
+        "ai_severity_review_status": severity_review_status,
     }

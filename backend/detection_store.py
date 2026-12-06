@@ -22,8 +22,14 @@ from detection_core import (
 
 from detection_geo import validate_geo_evidence
 
-DB_FILE = Path(__file__).with_name('detection_state.sqlite3')
-KEY_FILE = Path(__file__).with_name('.detection_hmac_key')
+DB_FILE = Path(os.getenv(
+    'THREATLENS_DETECTION_DB',
+    str(Path(__file__).with_name('detection_state.sqlite3'))
+))
+KEY_FILE = Path(os.getenv(
+    'THREATLENS_DETECTION_KEY',
+    str(Path(__file__).with_name('.detection_hmac_key'))
+))
 
 
 def _secure_path(path: Path) -> None:
@@ -192,7 +198,17 @@ def transform_splunk_event(raw: dict[str, Any], client_id: int, key: bytes, *, t
         'result': result if result in ALLOWED_RESULTS else 'UNKNOWN',
         'account_token': _digest(key, client_id, 'account', account),
         'source_token': _digest(key, client_id, 'source', source),
-        'privilege': 'unknown',  # Never infer account privilege from unverified raw role.
+        'privilege': (
+            {
+                'ADMIN': 'admin',
+                'STAFF': 'staff',
+                'CUSTOMER': 'customer',
+            }.get(
+                str(raw.get('user_type') or '').strip().upper(),
+                'unknown',
+            )
+            if trusted_source else 'unknown'
+        ),
         'geo_country': geo['country'],
         'geo_status': geo['geo_status'],
     }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import Sidebar from "./components/Sidebar";
+import ThreatLensSecurityAnalytics from "./ThreatLensSecurityAnalytics";
 import StatCard from "./components/StatCard";
 import EventTable from "./components/EventTable";
 import Investigations from "./pages/Investigations";
@@ -9,13 +10,15 @@ import Login from "./pages/Login";
 
 import { getCurrentUser, logout } from "./services/auth";
 import { getClients, getClientEvents } from "./services/clients";
-import { getClientCases, openClientCase } from "./services/cases";
+import { getClientCases } from "./services/cases";
+import { openDetectionCase } from "./services/detectionCases";
 
 import ClientManagement from "./pages/ClientManagement";
 
 import UserManagement from "./pages/UserManagement";
 import AssessmentReviews from "./pages/AssessmentReviews";
 import { getPendingAssessments } from "./services/assessmentReviews";
+import { getMyRevisionRequests } from "./services/assessmentReports";
 
 import "./App.css";
 
@@ -45,6 +48,11 @@ function normalizeEvent(event, clientId) {
     // This is the original event outcome (e.g. FAILURE), not case workflow status.
     status: event.status || "Not provided",
     description: event.description || "",
+    detectedPatterns: Array.isArray(event.detected_patterns)
+      ? event.detected_patterns.filter(
+          (finding) => finding && typeof finding.type === "string"
+        )
+      : [],
   };
 }
 
@@ -56,6 +64,8 @@ function App() {
 
   const [assessmentRefreshVersion, setAssessmentRefreshVersion] =
     useState(0);
+  const [revisionRequests, setRevisionRequests] = useState([]);
+  const [revisionRequestError, setRevisionRequestError] = useState("");
   const [authLoading, setAuthLoading] = useState(true);
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [authError, setAuthError] = useState("");
@@ -74,9 +84,11 @@ function App() {
   const [clientsError, setClientsError] = useState("");
 
   const [events, setEvents] = useState([]);
+  const [attackAlerts, setAttackAlerts] = useState([]);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [eventsError, setEventsError] = useState("");
   const [eventSource, setEventSource] = useState("");
+  const [detectionUnavailable, setDetectionUnavailable] = useState(false);
 
   const [cases, setCases] = useState([]);
   const [casesLoading, setCasesLoading] = useState(false);
@@ -155,6 +167,45 @@ function App() {
     };
   }, [user, assessmentRefreshVersion]);
 
+  // Keep analyst revision requests separate from the shared case list.
+  // The backend only returns requests submitted by this authenticated analyst.
+  useEffect(() => {
+    setRevisionRequests([]);
+    setRevisionRequestError("");
+    if (user?.role !== "analyst") return;
+
+    const controller = new AbortController();
+    let requesting = false;
+
+    async function refreshRevisions() {
+      if (requesting || controller.signal.aborted) return;
+      requesting = true;
+      try {
+        const data = await getMyRevisionRequests(controller.signal);
+        if (!controller.signal.aborted) {
+          if (!Array.isArray(data.revisions)) {
+            throw new Error("Invalid revision response");
+          }
+          setRevisionRequests(data.revisions);
+          setRevisionRequestError("");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setRevisionRequestError(error.message);
+        }
+      } finally {
+        requesting = false;
+      }
+    }
+
+    refreshRevisions();
+    const timer = setInterval(refreshRevisions, 15000);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [user]);
+
   const handleAssessmentReviewed = () => {
     setAssessmentRefreshVersion((version) => version + 1);
   };
@@ -221,8 +272,10 @@ function App() {
   // Load IAM events for the selected client, preserving Splunk authorization.
   useEffect(() => {
     setEvents([]);
+    setAttackAlerts([]);
     setEventsError("");
     setEventSource("");
+    setDetectionUnavailable(false);
 
     if (!user || !selectedClientId) {
       setEventsLoading(false);
@@ -240,7 +293,44 @@ function App() {
             normalizeEvent(event, Number(selectedClientId))
           )
         );
+
+        setAttackAlerts(
+          (data.attack_alerts || []).map((detection) => {
+            const updatedAt = String(detection.updated_at || "");
+            const timestamp =
+              /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(updatedAt)
+                ? `${updatedAt.replace(" ", "T")}Z`
+                : updatedAt;
+
+            const risk = String(
+              detection.severity || "UNKNOWN"
+            ).toLowerCase();
+
+            return {
+              id: `ALERT-${detection.detection_id}`,
+              detectionId: detection.detection_id,
+              recordKind: "detection",
+              clientId: Number(selectedClientId),
+              timestamp,
+              eventType: detection.detection_type,
+              username: "—",
+              sourceIP: "—",
+              status: "DETECTED",
+              severity:
+                risk === "high"
+                  ? "High"
+                  : risk === "medium"
+                    ? "Medium"
+                    : risk === "low"
+                      ? "Low"
+                      : "Unknown",
+              description: detection.explanation || "",
+              evidenceCount: detection.event_count || 0,
+            };
+          })
+        );
         setEventSource(data.source || "unknown");
+        setDetectionUnavailable(Boolean(data.detection_unavailable));
       })
       .catch((error) => {
         if (!controller.signal.aborted) setEventsError(error.message);
@@ -296,6 +386,8 @@ function App() {
 
   const handleLogin = (authenticatedUser) => {
     setPendingAssessmentCount(null);
+    setRevisionRequests([]);
+    setRevisionRequestError("");
     setEventTableRequest(null);
     setUser(authenticatedUser);
     setAuthError("");
@@ -311,6 +403,8 @@ function App() {
     try {
       await logout();
       setPendingAssessmentCount(null);
+      setRevisionRequests([]);
+      setRevisionRequestError("");
       setEventTableRequest(null);
       activeClientRef.current = "";
       setUser(null);
@@ -356,8 +450,40 @@ function App() {
     setCurrentPage("investigations");
   };
 
+  // Follow a revision request, including one from a different client workspace.
+  // Always reload the case through the authorized client API before opening it.
+  const handleOpenRevision = async (revision) => {
+    const targetClientId = String(revision.client_id);
+    if (!clients.some((client) => String(client.id) === targetClientId)) {
+      throw new Error("You are not assigned to this client workspace.");
+    }
+
+    const data = await getClientCases(targetClientId);
+    const targetCase = (data.cases || []).find(
+      (item) => Number(item.id) === Number(revision.case_id)
+    );
+    if (!targetCase || !targetCase.is_owner) {
+      throw new Error("This investigation is unavailable to your account.");
+    }
+
+    activeClientRef.current = targetClientId;
+    setSelectedClientId(targetClientId);
+    setSelectedCase(targetCase);
+    setSelectedEvent(
+      normalizeEvent(targetCase.event, Number(targetClientId))
+    );
+    setCurrentPage("investigations");
+  };
+
   // Overview's Investigate action now CREATES or retrieves a database case.
   const handleInvestigate = async (event) => {
+    if (
+      event?.recordKind !== "detection" ||
+      !event.detectionId
+    ) {
+      return;
+    }
+
     const clientId = String(selectedClientId);
     if (!clientId || openingCase || String(event.clientId) !== clientId) return;
 
@@ -365,7 +491,7 @@ function App() {
     setCaseActionError("");
 
     try {
-      const result = await openClientCase(clientId, event.id);
+      const result = await openDetectionCase(clientId, event.detectionId);
       if (activeClientRef.current === clientId) {
         handleOpenCase(result.case);
       }
@@ -405,7 +531,7 @@ function App() {
   }, [eventTableRequest, currentPage]);
 
   const handleNavigate = (page) => {
-    const allowedPages = ["overview", "investigations"];
+    const allowedPages = ["overview", "analytics", "investigations"];
 
     if (user?.role === "admin") {
       allowedPages.push("client-management", "user-management", "assessment-reviews");
@@ -432,10 +558,8 @@ function App() {
     (item) => item.status === "investigating" || item.status === "review"
   ).length;
 
-  // Suspicious Events: High-risk classifications ONLY.
-  const suspiciousCount = events.filter(
-    (event) => event.severity === "High"
-  ).length;
+  // Count distinct displayed IAM events linked to stored detections.
+  const suspiciousCount = attackAlerts.length;
   // Workflow status is separate from the event's original SUCCESS/FAILURE.
   const overviewEvents = events.map((event) => {
     const caseRecord = visibleCases.find((item) => item.event_id === event.id);
@@ -475,6 +599,9 @@ function App() {
             ? pendingAssessmentCount
             : null
         }
+        pendingRevisionCount={
+          user.role === "analyst" ? revisionRequests.length : null
+        }
         currentPage={currentPage}
         onNavigate={handleNavigate}
         onLogout={handleLogout}
@@ -501,11 +628,37 @@ function App() {
             ? "User Management"
             : currentPage === "assessment-reviews"
             ? "Assessment Reviews"
+             : currentPage === "analytics"
+             ? "Security Analytics"
             : "Security Investigations"}
           </h2>
         </header>
 
         <section className="dashboard-content" style={{ padding: 24 }}>
+          {currentPage === "analytics" ? (
+            <>
+              {eventsLoading && (
+                <p role="status">Loading IAM security activity...</p>
+              )}
+
+              {eventsError && (
+                <p role="alert">{eventsError}</p>
+              )}
+
+              {detectionUnavailable && (
+                <p role="status">
+                  Detection data is unavailable. Alert counts may be incomplete.
+                </p>
+              )}
+
+              <ThreatLensSecurityAnalytics
+                events={events}
+                attackAlerts={attackAlerts}
+              />
+            </>
+          ) : (
+            <>
+
           {authError && (
             <p className="client-message" role="alert">
               {authError}
@@ -608,6 +761,13 @@ function App() {
                 </p>
               )}
 
+              {detectionUnavailable && !eventsLoading && !eventsError && (
+                <p className="client-message" role="status">
+                  Detection classifications are temporarily unavailable.
+                  Raw IAM events are still displayed.
+                </p>
+              )}
+
               {selectedClient && !eventsLoading && !eventsError && (
                 <>
                   <div className="stats-grid">
@@ -619,12 +779,12 @@ function App() {
                       actionLabel="View all events"
                     />
                     <StatCard
-		      title="Suspicious Events"
-                      value={String(suspiciousCount)}
-                      subtitle="High-risk security events"
-                      onClick={() => handleOverviewCard("High")}
-                      actionLabel="View high-risk events"
-                      variant={suspiciousCount > 0 ? "danger" : "default"}
+		      title="Detected Attack Alerts"
+                      value={detectionUnavailable ? "—" : String(suspiciousCount)}
+                      subtitle="Rule-based security detections"
+                      onClick={() => handleOverviewCard("Detected")}
+                      actionLabel="View attack alerts"
+                      variant="default"
                     />
                     <StatCard
                       title="Active Investigations"
@@ -665,7 +825,11 @@ function App() {
                   >
                     <EventTable
                       key={`${selectedClientId}:${eventTableRequest?.revision || 0}`}
-                      events={overviewEvents}
+                      events={[...overviewEvents, ...attackAlerts].sort(
+                        (a, b) =>
+                          (Date.parse(b.timestamp) || 0) -
+                          (Date.parse(a.timestamp) || 0)
+                      )}
                       onInvestigate={handleInvestigate}
                       source={eventSource}
                       initialSeverity={eventTableRequest?.severity || "All"}
@@ -691,11 +855,20 @@ function App() {
               key={selectedClientId}
               clientId={selectedClientId}
               clientName={selectedClient?.name}
-              events={events}
+              attackAlerts={attackAlerts}
+              canCreate={user.role === "analyst"}
+              alertsLoading={eventsLoading}
+              detectionUnavailable={detectionUnavailable}
               onOpenCase={handleOpenCase}
+              revisions={user.role === "analyst" ? revisionRequests : []}
+              revisionError={user.role === "analyst" ? revisionRequestError : ""}
+              onOpenRevision={handleOpenRevision}
             />
           )}
-        </section>
+
+            </>
+          )}
+</section>
       </main>
     </div>
   );

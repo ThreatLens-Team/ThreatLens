@@ -29,12 +29,51 @@ export function getClients(signal) {
   return clientRequest("/api/clients", signal);
 }
 
-export function getClientEvents(clientId, signal) {
-  return clientRequest(
-    `/api/clients/${encodeURIComponent(clientId)}/events`,
-    signal
-  );
+export async function getClientEvents(clientId, signal) {
+  const base = `/api/clients/${encodeURIComponent(clientId)}`;
+
+  const [result, detectionResult] = await Promise.all([
+    clientRequest(`${base}/events`, signal),
+    clientRequest(`${base}/detections`, signal).catch((error) => {
+      if (signal?.aborted || error.name === "AbortError") {
+        throw error;
+      }
+      return null;
+    }),
+  ]);
+
+  const detections = Array.isArray(detectionResult?.detections)
+    ? detectionResult.detections
+    : [];
+
+  return {
+    ...result,
+
+    // Preserve raw IAM events as observations.
+    // Detection severity must never be assigned to an IAM event.
+    events: result.events || [],
+
+    // Rule-based detections are separate investigable alerts.
+    attack_alerts: detections
+      .filter(
+        (detection) =>
+          detection.detection_type !== "AI_SUSPICIOUS_ACTIVITY"
+      )
+      .map((detection) => ({
+        ...detection,
+        record_kind: "detection",
+      })),
+
+    // Preliminary AI findings are not confirmed attack patterns.
+    preliminary_ai_findings: detections.filter(
+      (detection) =>
+        detection.detection_type === "AI_SUSPICIOUS_ACTIVITY"
+    ),
+
+    detection_unavailable: detectionResult === null,
+  };
 }
+
 
 export function getClientAssignments(signal) {
     return clientRequest("/api/clients/assignments", signal);

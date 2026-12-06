@@ -1,42 +1,32 @@
 
 import { useEffect, useState } from "react";
-import {
-  getClientCases,
-  openClientCase,
-} from "../services/cases";
+import { getClientCases } from "../services/cases";
+import { openDetectionCase } from "../services/detectionCases";
 
 import "./InvestigationList.css";
-
-// Temporary demonstration revision.
-// Client ID 1 must correspond to Vet Clinic in your local database.
-const demoRevision = {
-  clientId: 1,
-  eventId: "EVT-003",
-  eventType: "ROLE_CHANGE",
-  client: "Vet Clinic",
-  status: "Needs Revision",
-  feedback:
-    "Please confirm that the role change was authorized and include supporting evidence.",
-  requestedChanges:
-    "Update the analyst findings with authorization evidence before resubmitting.",
-};
 
 export default function InvestigationList({
   clientId,
   clientName,
-  events = [],
+  attackAlerts = [],
+  canCreate = false,
+  alertsLoading = false,
+  detectionUnavailable = false,
   onOpenCase,
+  revisions = [],
+  revisionError = "",
+  onOpenRevision,
 }) {
   const [cases, setCases] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const [showPicker, setShowPicker] = useState(false);
-  const [selectedEventId, setSelectedEventId] = useState("");
+  const [selectedDetectionId, setSelectedDetectionId] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
-  const [showRevisionDetails, setShowRevisionDetails] =
-    useState(false);
+  const [openingRevisionId, setOpeningRevisionId] = useState(null);
+  const [revisionOpenError, setRevisionOpenError] = useState("");
 
   // Load investigations for the selected client.
   useEffect(() => {
@@ -46,8 +36,8 @@ export default function InvestigationList({
     setError("");
     setLoading(true);
     setShowPicker(false);
-    setSelectedEventId("");
-    setShowRevisionDetails(false);
+    setSelectedDetectionId("");
+    setRevisionOpenError("");
 
     if (!clientId) {
       setLoading(false);
@@ -74,26 +64,34 @@ export default function InvestigationList({
     return () => controller.abort();
   }, [clientId]);
 
-  // Create a case, or open the existing shared case.
+  // Only rule-based attack alerts can open new investigations. The API
+  // independently verifies analyst permissions, client assignment and evidence.
+  const availableAlerts = attackAlerts.filter(
+    (alert) =>
+      alert?.recordKind === "detection" &&
+      alert.detectionId &&
+      String(alert.clientId) === String(clientId) &&
+      !cases.some((item) => item.detection_id === alert.detectionId)
+  );
+
   async function handleCreateCase(e) {
     e.preventDefault();
 
-    if (!selectedEventId || !clientId || creating) return;
+    if (
+      !canCreate || !clientId || creating || alertsLoading ||
+      detectionUnavailable ||
+      !availableAlerts.some((alert) => alert.detectionId === selectedDetectionId)
+    ) return;
 
     setCreating(true);
     setCreateError("");
 
     try {
-      const result = await openClientCase(
-        clientId,
-        selectedEventId
-      );
-
-      // The backend determines the owner.
-      // An existing case cannot be taken over.
+      const result = await openDetectionCase(clientId, selectedDetectionId);
+      // The server assigns the owner. Existing cases remain with their owner.
       onOpenCase(result.case);
     } catch (err) {
-      setCreateError(err.message);
+      setCreateError(err.message || "Unable to start this investigation.");
     } finally {
       setCreating(false);
     }
@@ -115,73 +113,86 @@ export default function InvestigationList({
     return labels[status] || status;
   }
 
-  // Display demo feedback only for its assigned client.
-  const visibleDemoRevision =
-    clientId != null &&
-    String(clientId) === String(demoRevision.clientId);
+  async function handleOpenRevision(revision) {
+    if (!onOpenRevision || openingRevisionId != null) return;
+    setOpeningRevisionId(revision.report_id);
+    setRevisionOpenError("");
+    try {
+      await onOpenRevision(revision);
+    } catch (err) {
+      setRevisionOpenError(
+        err.message || "Unable to open this investigation."
+      );
+    } finally {
+      setOpeningRevisionId(null);
+    }
+  }
 
   return (
     <section className="case-list-panel">
-      {visibleDemoRevision && (
-        <div className="case-revisions-panel">
+      {revisions.length > 0 && (
+        <section className="case-revisions-panel" aria-label="Reports needing revision">
           <div className="case-revisions-heading">
-            <div>
-              <h2>Reports Needing Revision</h2>
-              <p>
-                Reports returned by an administrator for
-                additional review and corrections.
-              </p>
+            <div className="case-revision-heading-text">
+              <span className="case-revision-symbol" aria-hidden="true">!</span>
+              <div>
+                <h2>Reports Needing Revision</h2>
+                <p>Administrator feedback on assessments you submitted. Update and resubmit the report for review.</p>
+              </div>
             </div>
-
-            <span className="case-revisions-demo-badge">
-              Demo Preview
+            <span className="case-revisions-count">
+              {revisions.length} {revisions.length === 1 ? "report" : "reports"}
             </span>
           </div>
 
-          <div className="case-revision-card">
-            <div className="case-revision-top">
-              <strong>{demoRevision.eventId}</strong>
+          <div className="case-revision-list">
+            {revisions.map((revision) => (
+              <article className="case-revision-card" key={revision.report_id}>
+                <div className="case-revision-top">
+                  <div>
+                    <strong className="case-revision-id">
+                      {revision.event_id}
+                    </strong>
+                    <p className="case-revision-meta">
+                      {revision.event_type} · {revision.client_name} · INV-{String(revision.case_id).padStart(4, "0")}
+                    </p>
+                  </div>
+                  <span className="case-revision-status">Needs Revision</span>
+                </div>
 
-              <span className="case-revision-status">
-                {demoRevision.status}
-              </span>
-            </div>
+                <div className="case-revision-feedback">
+                  <strong>Administrator Feedback</strong>
+                  <p>{revision.feedback || "Please review the administrator's requested changes."}</p>
+                </div>
 
-            <p className="case-revision-meta">
-              {demoRevision.eventType} · {demoRevision.client}
-            </p>
-
-            <div className="case-revision-feedback">
-              <strong>Administrator Feedback</strong>
-              <p>{demoRevision.feedback}</p>
-            </div>
-
-            <button
-              type="button"
-              className="case-new-button"
-              aria-expanded={showRevisionDetails}
-              onClick={() =>
-                setShowRevisionDetails((current) => !current)
-              }
-            >
-              {showRevisionDetails
-                ? "Hide Revision Details"
-                : "View Revision Details"}
-            </button>
-
-            {showRevisionDetails && (
-              <div className="case-revision-details">
-                <h3>Requested Changes</h3>
-                <p>{demoRevision.requestedChanges}</p>
-                <p>
-                  This is demonstration feedback. Editing and
-                  resubmission will be enabled after the
-                  assessment workflow is connected to the backend.
-                </p>
-              </div>
-            )}
+                <div className="case-revision-footer">
+                  <span className="case-revision-context">
+                    Revision {revision.revision_number} returned for updates
+                  </span>
+                  <button
+                    type="button"
+                    className="case-revision-open-button"
+                    disabled={openingRevisionId != null}
+                    onClick={() => handleOpenRevision(revision)}
+                  >
+                    {openingRevisionId === revision.report_id
+                      ? "Opening..."
+                      : "Open & Revise Report"}
+                  </button>
+                </div>
+              </article>
+            ))}
           </div>
-        </div>
+          {revisionOpenError && (
+            <p role="alert" className="case-revision-error">{revisionOpenError}</p>
+          )}
+        </section>
+      )}
+
+      {revisionError && (
+        <p role="alert" className="case-revision-error">
+          Unable to load revision requests: {revisionError}
+        </p>
       )}
 
       <div className="case-list-header">
@@ -196,67 +207,72 @@ export default function InvestigationList({
           </span>
         </div>
 
-        <button
-          type="button"
-          className="case-new-button"
-          onClick={() => {
-            setShowPicker((current) => !current);
-            setCreateError("");
-          }}
-          disabled={!clientId}
-        >
-          + New Investigation
-        </button>
+        <div className="case-list-actions">
+          {canCreate && (
+            <button
+              type="button"
+              className="case-new-button"
+              aria-expanded={showPicker}
+              aria-controls="case-detection-picker"
+              disabled={!clientId}
+              onClick={() => {
+                setShowPicker((open) => !open);
+                setSelectedDetectionId("");
+                setCreateError("");
+              }}
+            >
+              {showPicker ? "Cancel" : "+ Create Investigation"}
+            </button>
+          )}
+        </div>
       </div>
 
-      {showPicker && (
+      {canCreate && showPicker && (
         <form
+          id="case-detection-picker"
           className="case-event-picker"
           onSubmit={handleCreateCase}
         >
-          <label htmlFor="case-event-select">
-            Choose a security event to investigate
+          <label htmlFor="case-detection-select">
+            Select a detected attack alert
           </label>
 
           <select
-            id="case-event-select"
-            value={selectedEventId}
-            onChange={(e) =>
-              setSelectedEventId(e.target.value)
-            }
+            id="case-detection-select"
+            value={selectedDetectionId}
+            onChange={(e) => setSelectedDetectionId(e.target.value)}
             required
+            disabled={alertsLoading || detectionUnavailable || availableAlerts.length === 0 || creating}
           >
-            <option value="">
-              Select an event...
-            </option>
-
-            {events.map((event) => (
-              <option key={event.id} value={event.id}>
-                {event.id} —{" "}
-                {event.eventType || event.event_type || "UNKNOWN"} —{" "}
-                {event.username || "Unknown user"} —{" "}
-                {event.severity || "Unknown"} Risk
+            <option value="">Select an attack alert...</option>
+            {availableAlerts.map((alert) => (
+              <option key={alert.detectionId} value={alert.detectionId}>
+                {alert.eventType} — {alert.severity} risk — {alert.id}
               </option>
             ))}
           </select>
 
-          <p>
-            You may select Low, Medium, High, or
-            unclassified events.
-          </p>
-
-          {createError && (
-            <p role="alert">{createError}</p>
+          {alertsLoading ? (
+            <p role="status">Loading detected attack alerts...</p>
+          ) : detectionUnavailable ? (
+            <p role="alert">Attack detection data is temporarily unavailable. Please try again later.</p>
+          ) : availableAlerts.length === 0 ? (
+            <p role="status">No new detected attacks are available for investigation in this client workspace.</p>
+          ) : (
+            <p>Only rule-based attack alerts are eligible. Normal IAM events and preliminary AI findings cannot start investigations.</p>
           )}
+
+          {createError && <p role="alert">{createError}</p>}
 
           <button
             type="submit"
             className="case-new-button"
-            disabled={!selectedEventId || creating}
+            disabled={
+              !selectedDetectionId || creating || alertsLoading ||
+              detectionUnavailable || availableAlerts.length === 0
+            }
           >
-            {creating
-              ? "Opening..."
-              : "Start Investigation"}
+            {creating ? "Opening..." : "Start Investigation"}
           </button>
         </form>
       )}

@@ -63,6 +63,7 @@ def list_client_cases(
                 c.user_id,
                 c.client_id,
                 c.event_id,
+                c.detection_id,
                 c.event_snapshot,
                 c.status,
 		c.ai_result,
@@ -112,6 +113,16 @@ def open_client_case(
     check_request_origin(request)
 
     get_authorized_client(client_id, user)
+
+    # New investigations must originate from rule-based detections.
+    # Historical cases remain accessible through GET /cases.
+    raise HTTPException(
+        status_code=409,
+        detail=(
+            "Individual IAM events cannot initiate investigations. "
+            "Select a detected attack alert instead."
+        ),
+    )
 
     # Administrators may view existing investigations,
     # but only assigned analysts may create new cases.

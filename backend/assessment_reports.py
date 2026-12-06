@@ -65,6 +65,83 @@ def format_report(row):
     return dict(row)
 
 
+# List only current revision requests belonging to the authenticated submitter.
+# This endpoint powers the analyst's Investigations badge and revision panel.
+@router.get("/revision-requests")
+def list_my_revision_requests(
+    response: Response,
+    user=Depends(get_current_user),
+):
+    if user["role"] != "analyst":
+        raise HTTPException(
+            status_code=403,
+            detail="Analyst access required",
+        )
+
+    with get_connection() as db:
+        rows = db.execute(
+            """
+            SELECT
+                r.id AS report_id,
+                r.case_id,
+                r.revision_number,
+                c.client_id,
+                c.event_id,
+                c.event_snapshot,
+                cl.name AS client_name,
+                v.feedback,
+                v.reviewed_at
+            FROM assessment_reports r
+            JOIN investigation_cases c ON c.id = r.case_id
+            JOIN clients cl ON cl.id = c.client_id
+            JOIN assessment_report_versions v
+                ON v.report_id = r.id
+               AND v.revision_number = r.revision_number
+            JOIN analyst_client_assignments a
+                ON a.client_id = c.client_id
+               AND a.user_id = ?
+            WHERE r.status = 'needs_revision'
+              AND c.status = 'investigating'
+              AND c.user_id = ?
+              AND v.submitted_by = ?
+              AND v.decision = 'needs_revision'
+              AND cl.is_active = 1
+            ORDER BY v.reviewed_at DESC, r.id DESC
+            """,
+            (user["id"], user["id"], user["id"]),
+        ).fetchall()
+
+    import json
+
+    revisions = []
+    for row in rows:
+        try:
+            event = json.loads(row["event_snapshot"] or "{}")
+        except (ValueError, TypeError):
+            event = {}
+        if not isinstance(event, dict):
+            event = {}
+
+        revisions.append({
+            "report_id": row["report_id"],
+            "case_id": row["case_id"],
+            "client_id": row["client_id"],
+            "client_name": row["client_name"],
+            "event_id": row["event_id"],
+            "event_type": event.get("event_type") or "SECURITY_EVENT",
+            "revision_number": row["revision_number"],
+            "feedback": row["feedback"] or "",
+            "reviewed_at": row["reviewed_at"],
+        })
+
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "status": "ok",
+        "count": len(revisions),
+        "revisions": revisions,
+    }
+
+
 # Retrieve an existing draft and the latest review feedback.
 @router.get("/{client_id}/cases/{case_id}/report")
 def get_assessment_report(

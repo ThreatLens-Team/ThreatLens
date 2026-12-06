@@ -2,6 +2,7 @@ import { formatSecurityTimestamp } from "../utils/formatTimestamp";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { investigateClientEvent } from "../services/investigations";
+import { getDetectionEvidence } from "../services/detectionEvidence";
 import {
   getAssessmentReport,
   saveAssessmentDraft,
@@ -37,7 +38,7 @@ function parseAiInvestigation(text) {
       .trim();
 
     const headingMatch = plain.match(
-      /^(?:\d+[.)]\s*)?(assessment|security assessment|investigation assessment|summary|investigation summary|overview|analysis|key findings|findings|observed facts|supporting evidence|evidence|potential threats?|recommended next steps|recommended investigation steps|recommended actions|recommendations|next steps|suggested actions|action items|limitations|caveats)(?:\s*:\s*(.*))?$/i
+      /^(?:\d+[.)]\s*)?(assessment|security assessment|investigation assessment|summary|investigation summary|overview|analysis|detection interpretation|risk assessment|key findings|findings|observed facts|observed evidence|supporting evidence|evidence|potential threats?|recommended next steps|recommended investigation steps|recommended analyst checks|recommended analyst actions|recommended actions|recommendations|next steps|suggested actions|action items|limitations|limitations and uncertainty|caveats)(?:\s*:\s*(.*))?$/i
     );
 
     if (headingMatch) {
@@ -530,9 +531,131 @@ function Investigations({ event, events = [], onBack, caseRecord }) {
   const serverGenerating =
     caseRecord?.ai_state === "generating";
 
-  // Correlate activity by the known username and client.
+  // A detection-based case uses persisted evidence references.
+  // Historical event-based cases retain their original behavior.
+  const detectionId = caseRecord?.detection_id || null;
+
+  const evidenceKey =
+    detectionId && event?.clientId != null
+      ? `${event.clientId}:${detectionId}`
+      : "";
+
+  const [evidenceView, setEvidenceView] = useState({
+    key: "",
+    events: [],
+    total: 0,
+    loading: false,
+    error: "",
+  });
+
+  useEffect(() => {
+    if (!evidenceKey) {
+      setEvidenceView({
+        key: "",
+        events: [],
+        total: 0,
+        loading: false,
+        error: "",
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+
+    setEvidenceView({
+      key: evidenceKey,
+      events: [],
+      total: 0,
+      loading: true,
+      error: "",
+    });
+
+    getDetectionEvidence(
+      event.clientId,
+      detectionId,
+      controller.signal
+    )
+      .then((data) => {
+        if (controller.signal.aborted) return;
+
+        setEvidenceView({
+          key: evidenceKey,
+          events: data.events,
+          total: data.total,
+          loading: false,
+          error: "",
+        });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+
+        setEvidenceView({
+          key: evidenceKey,
+          events: [],
+          total: 0,
+          loading: false,
+          error: error.message,
+        });
+      });
+
+    return () => controller.abort();
+  }, [evidenceKey, detectionId, event?.clientId]);
+
+
+  // Rule-based cases correlate ONLY verified evidence references.
+  // Historical cases continue using the existing username logic.
   const relatedEvents = useMemo(() => {
     if (!event) return [];
+
+    if (detectionId) {
+      if (
+        evidenceView.key !== evidenceKey ||
+        evidenceView.loading ||
+        evidenceView.error
+      ) {
+        return [];
+      }
+
+      const currentEvents = new Map(
+        events
+          .filter(
+            (item) =>
+              String(item.clientId) ===
+              String(event.clientId)
+          )
+          .map((item) => [item.id, item])
+      );
+
+      return evidenceView.events.map((record) => {
+        const existing = currentEvents.get(
+          record.event_id
+        );
+
+        const epoch = Number(record.event_epoch);
+
+        const timestamp =
+          record.event_epoch != null &&
+          Number.isFinite(epoch) &&
+          epoch >= 0
+            ? new Date(epoch * 1000).toISOString()
+            : existing?.timestamp || "Not available";
+
+        return {
+          ...existing,
+          id: record.event_id,
+          clientId: event.clientId,
+          timestamp,
+          eventType: record.event_type,
+          status: record.result,
+          username: existing?.username || "Not available",
+          sourceIP: existing?.sourceIP || "Not available",
+          severity: "None",
+          description:
+            existing?.description ||
+            `Correlated ${record.event_type} (${record.result})`,
+        };
+      });
+    }
 
     const selectedUsername = String(event.username || "")
       .trim()
@@ -583,7 +706,13 @@ function Investigations({ event, events = [], onBack, caseRecord }) {
         String(a.timestamp || "")
       );
     });
-  }, [event, events]);
+  }, [
+    event,
+    events,
+    detectionId,
+    evidenceKey,
+    evidenceView,
+  ]);
 
   const parsedAi = useMemo(
     () => parseAiInvestigation(aiResult),
@@ -847,12 +976,39 @@ function Investigations({ event, events = [], onBack, caseRecord }) {
           </div>
 
           <div className="investigation-card">
-            <h2>Related User Activity</h2>
+            <h2>
+              {detectionId
+                ? "Correlated IAM Evidence"
+                : "Related User Activity"}
+            </h2>
+
+            {detectionId &&
+              evidenceView.key === evidenceKey &&
+              !evidenceView.loading &&
+              !evidenceView.error && (
+                <p className="investigation-muted">
+                  {relatedEvents.length} verified supporting IAM
+                  {relatedEvents.length === 1
+                    ? " event"
+                    : " events"}
+                </p>
+              )}
 
             <div className="investigation-timeline">
-              {relatedEvents.length === 0 ? (
+              {detectionId &&
+              (evidenceView.key !== evidenceKey ||
+                evidenceView.loading) ? (
+                <p className="investigation-muted" role="status">
+                  Loading correlated IAM evidence...
+                </p>
+              ) : detectionId && evidenceView.error ? (
+                <p className="investigation-muted" role="alert">
+                  Unable to load detection evidence:
+                  {" "}{evidenceView.error}
+                </p>
+              ) : relatedEvents.length === 0 ? (
                 <p className="investigation-muted">
-                  No user activity is currently available.
+                  No supporting IAM events are available.
                 </p>
               ) : (
                 relatedEvents.map((item) => {

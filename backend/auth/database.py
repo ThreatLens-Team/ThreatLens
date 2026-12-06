@@ -240,6 +240,29 @@ def initialize_database():
                     f"ADD COLUMN {column_name} {column_definition}"
                 )
 
+
+        # Detection-based investigations.
+        # Preserve all existing event-based cases and reports.
+        case_columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(investigation_cases)"
+            ).fetchall()
+        }
+
+        if "detection_id" not in case_columns:
+            connection.execute(
+                "ALTER TABLE investigation_cases "
+                "ADD COLUMN detection_id TEXT"
+            )
+
+        connection.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_investigation_cases_detection
+            ON investigation_cases(client_id, detection_id)
+            WHERE detection_id IS NOT NULL
+        """)
+
         # ------------------------------------------
         # Assessment Report Workflow
         # ------------------------------------------

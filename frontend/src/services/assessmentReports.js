@@ -63,3 +63,9 @@ export function submitAssessmentReport(clientId, caseId) {
   );
 }
 
+
+
+// Unresolved review feedback for this authenticated analyst only.
+export function getMyRevisionRequests(signal) {
+  return reportRequest("/api/clients/revision-requests", { signal });
+}

@@ -8,6 +8,7 @@ function Sidebar({
   onLogout,
   logoutLoading,
   pendingAssessmentCount = null,
+  pendingRevisionCount = null,
 }) {
   const userEmail = user?.email || "Unknown user";
   const userRole = user?.role || "analyst";
@@ -44,22 +45,29 @@ function Sidebar({
 
           <button
             type="button"
-            className="nav-item nav-item--planned"
-            disabled
-            title="Planned for a future milestone"
+            className={`nav-item ${currentPage === "analytics" ? "active" : ""}`}
+            onClick={() => onNavigate("analytics")}
           >
-            <span>Security Analytics</span>
-            <span className="nav-planned-label">Planned</span>
+            Security Analytics
           </button>
 
           <button
             type="button"
-            className={`nav-item ${
+            className={`nav-item nav-item--counter ${
               currentPage === "investigations" ? "active" : ""
             }`}
             onClick={() => onNavigate("investigations")}
           >
-            Investigations
+            <span>Investigations</span>
+            {userRole === "analyst" && pendingRevisionCount > 0 && (
+              <span
+                className="nav-pending-count"
+                aria-label={`${pendingRevisionCount} reports needing revision`}
+                title={`${pendingRevisionCount} of your reports need revision`}
+              >
+                {pendingRevisionCount > 99 ? "99+" : pendingRevisionCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -69,7 +77,6 @@ function Sidebar({
             title="Planned for a future milestone"
           >
             <span>Settings</span>
-            <span className="nav-planned-label">Planned</span>
           </button>
         </nav>
       </div>
