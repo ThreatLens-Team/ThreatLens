@@ -73,6 +73,12 @@ async def investigate_client_event(
     # Confirm that the user can access this company.
     client = get_authorized_client(client_id, user)
 
+    if user["role"] != "analyst":
+        raise HTTPException(
+            status_code=403,
+            detail="Only analysts may generate AI analysis",
+        )
+
     token = secrets.token_hex(16)
     now = int(time.time())
 

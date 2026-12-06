@@ -5,6 +5,7 @@ async function clientRequest(path, signal) {
   const response = await fetch(`${API_URL}${path}`, {
     method: "GET",
     credentials: "include",
+    cache: "no-store",
     signal,
   });
 
@@ -95,4 +96,31 @@ export function getClientAssignments(signal) {
   
     return data;
   }
-  
+
+
+export async function removeAnalystFromClient(userId, clientId) {
+  const response = await fetch(
+    `${API_URL}/api/clients/assignments/${encodeURIComponent(userId)}/${encodeURIComponent(clientId)}`,
+    {
+      method: "DELETE",
+      credentials: "include",
+      cache: "no-store",
+    }
+  );
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const error = new Error(
+      typeof data.detail === "string"
+        ? data.detail
+        : "Unable to remove analyst access."
+    );
+
+    error.status = response.status;
+    throw error;
+  }
+
+  return data;
+}
+

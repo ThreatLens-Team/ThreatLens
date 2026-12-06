@@ -25,8 +25,10 @@ async function request(path, options = {}) {
   return data;
 }
 
-export function getPendingAssessments() {
-  return request("/api/admin/assessments?view=pending");
+export function getPendingAssessments(signal) {
+  return request("/api/admin/assessments?view=pending", {
+    signal,
+  });
 }
 
 export function getAssessmentHistory() {

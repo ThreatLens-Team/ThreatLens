@@ -1,9 +1,15 @@
+import { formatSecurityTimestamp } from "../utils/formatTimestamp";
 import { useMemo, useState } from "react";
 import "./EventTable.css";
 
-function EventTable({ events = [], onInvestigate, source = "" }) {
+function EventTable({
+  events = [],
+  onInvestigate,
+  source = "",
+  initialSeverity = "All",
+}) {
   const [search, setSearch] = useState("");
-  const [severity, setSeverity] = useState("All");
+  const [severity, setSeverity] = useState(initialSeverity);
   const [eventType, setEventType] = useState("All");
 
   const eventTypes = [
@@ -110,7 +116,7 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
           <tbody>
             {filteredEvents.map((event) => (
               <tr key={event.id}>
-                <td>{event.timestamp}</td>
+                <td>{formatSecurityTimestamp(event.timestamp)}</td>
 		<td className="event-id-cell">
   		  {event.id || "N/A"}
 		</td>
@@ -184,5 +190,3 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
 }
 
 export default EventTable;
-
-

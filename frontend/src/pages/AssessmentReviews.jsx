@@ -1,5 +1,6 @@
+import { formatTimestamp } from "../utils/formatTimestamp";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getPendingAssessments,
   getAssessmentHistory,
@@ -21,7 +22,7 @@ function getEventType(event) {
   return event?.event_type || "Unknown";
 }
 
-function AssessmentReviews() {
+function AssessmentReviews({ onAssessmentReviewed }) {
   const [pending, setPending] = useState([]);
   const [history, setHistory] = useState([]);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -29,6 +30,10 @@ function AssessmentReviews() {
 
   const [selectedAssessment, setSelectedAssessment] = useState(null);
   const [selectedDetails, setSelectedDetails] = useState(null);
+
+  const reportRef = useRef(null);
+  const assessmentButtonRef = useRef(null);
+  const scrollPendingRef = useRef(false);
 
   const [feedback, setFeedback] = useState("");
   const [showRevisionForm, setShowRevisionForm] = useState(false);
@@ -83,7 +88,29 @@ function AssessmentReviews() {
     };
   }, []);
 
-  async function openAssessment(assessment) {
+  useEffect(() => {
+    if (
+      selectedAssessment &&
+      !detailsLoading &&
+      scrollPendingRef.current &&
+      reportRef.current
+    ) {
+      scrollPendingRef.current = false;
+
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+
+      reportRef.current.scrollIntoView({
+        behavior: reducedMotion ? "instant" : "smooth",
+        block: "start",
+      });
+    }
+  }, [selectedAssessment, detailsLoading]);
+
+  async function openAssessment(assessment, button) {
+    assessmentButtonRef.current = button;
+    scrollPendingRef.current = true;
     setSelectedAssessment(assessment);
     setSelectedDetails(null);
     setDetailsLoading(true);
@@ -108,7 +135,26 @@ function AssessmentReviews() {
   }
 
   function closeAssessment() {
+    scrollPendingRef.current = false;
+
+    const button = assessmentButtonRef.current;
+
     setSelectedAssessment(null);
+
+    requestAnimationFrame(() => {
+      if (!button?.isConnected) return;
+
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+
+      button.focus({ preventScroll: true });
+
+      button.scrollIntoView({
+        behavior: reducedMotion ? "instant" : "smooth",
+        block: "center",
+      });
+    });
     setSelectedDetails(null);
     setDetailError("");
     setMessage("");
@@ -146,6 +192,9 @@ function AssessmentReviews() {
         );
       }
 
+      // The review decision was successfully saved.
+      onAssessmentReviewed?.();
+
       await refreshAssessments();
 
       setMessage(
@@ -162,6 +211,8 @@ function AssessmentReviews() {
       setDetailError(
         err.message || "Unable to complete the review."
       );
+
+      onAssessmentReviewed?.();
 
       // A decision may have been saved even if refreshing failed.
       try {
@@ -240,7 +291,9 @@ function AssessmentReviews() {
                     <button
                       type="button"
                       className="assessment-view-button"
-                      onClick={() => openAssessment(assessment)}
+                      onClick={(event) =>
+                        openAssessment(assessment, event.currentTarget)
+                      }
                     >
                       View Assessment
                     </button>
@@ -264,7 +317,6 @@ function AssessmentReviews() {
 
   return (
     <div className="assessment-reviews">
-      <h2>Assessment Reviews</h2>
 
       <p className="assessment-description">
         Review security investigation reports submitted by analysts.
@@ -373,7 +425,10 @@ function AssessmentReviews() {
           </div>
 
           {selectedAssessment && (
-            <div className="assessment-panel assessment-detail">
+            <div
+              ref={reportRef}
+              className="assessment-panel assessment-detail"
+            >
               <div className="assessment-panel-header">
                 <h3>
                   Investigation Report — {selectedAssessment.event_id}
@@ -434,7 +489,7 @@ function AssessmentReviews() {
                     <div>
                       <span>Submitted</span>
                       <strong>
-                        {selectedVersion.submitted_at || "Unknown"}
+                        {formatTimestamp(selectedVersion.submitted_at, { fallback: "Unknown" })}
                       </strong>
                     </div>
                   </div>

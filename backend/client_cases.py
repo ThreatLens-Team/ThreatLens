@@ -17,7 +17,7 @@ class OpenCaseRequest(BaseModel):
     event_id: str = Field(min_length=1, max_length=64)
 
 
-def format_case(row, current_user_id):
+def format_case(row, current_user_id, current_user_role):
     case = dict(row)
 
     case["event"] = json.loads(
@@ -39,7 +39,8 @@ def format_case(row, current_user_id):
     # Only the owner can modify an investigation,
     # and only while it is being investigated.
     case["can_edit"] = (
-        case["is_owner"]
+        current_user_role == "analyst"
+        and case["is_owner"]
         and case["status"] == "investigating"
     )
 
@@ -79,7 +80,7 @@ def list_client_cases(
         ).fetchall()
 
     cases = [
-        format_case(row, user["id"])
+        format_case(row, user["id"], user["role"])
         for row in rows
     ]
 
@@ -111,6 +112,55 @@ def open_client_case(
     check_request_origin(request)
 
     get_authorized_client(client_id, user)
+
+    # Administrators may view existing investigations,
+    # but only assigned analysts may create new cases.
+    if user["role"] == "admin":
+        with get_connection() as db:
+            row = db.execute(
+                """
+                SELECT
+                    c.id,
+                    c.user_id,
+                    c.client_id,
+                    c.event_id,
+                    c.event_snapshot,
+                    c.status,
+                    c.ai_result,
+                    c.ai_state,
+                    c.ai_updated_at,
+                    c.created_at,
+                    c.updated_at,
+                    u.email AS owner_email
+                FROM investigation_cases c
+                JOIN users u ON u.id = c.user_id
+                WHERE c.client_id = ?
+                  AND c.event_id = ?
+                """,
+                (client_id, payload.event_id),
+            ).fetchone()
+
+        if row is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Only assigned analysts may create investigations",
+            )
+
+        response.headers["Cache-Control"] = "no-store"
+
+        return {
+            "status": "ok",
+            "created": False,
+            "case": format_case(
+                row, user["id"], user["role"]
+            ),
+        }
+
+    if user["role"] != "analyst":
+        raise HTTPException(
+            status_code=403,
+            detail="Analyst access required",
+        )
 
     # Obtain the event from the authorized backend source.
     # The browser supplies only the event ID.
@@ -204,5 +254,5 @@ def open_client_case(
     return {
         "status": "ok",
         "created": created,
-        "case": format_case(row, user["id"]),
+        "case": format_case(row, user["id"], user["role"]),
     }

@@ -253,5 +253,155 @@
   .client-management-section form button {
     white-space: nowrap;
   }
-  
-  
+
+
+/* Analyst access removal */
+
+.client-management .client-remove-access {
+  background: #352020;
+  border: 1px solid #784040;
+  color: #ee9999;
+  font-size: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.client-management .client-remove-access:hover:not(:disabled) {
+  background: #482828;
+  border-color: #a64b4b;
+}
+
+.client-management .client-remove-access:focus-visible {
+  outline: 2px solid #ee9999;
+  outline-offset: 3px;
+}
+
+.client-management .client-remove-access:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+
+/* Client access removal confirmation dialog */
+
+.client-removal-dialog {
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  background: #202020;
+  border: 1px solid #484848;
+  border-radius: 12px;
+  padding: 26px;
+  color: #f3f3f3;
+  box-shadow: 0 16px 60px rgba(0, 0, 0, 0.45);
+}
+
+.client-removal-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.client-removal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.client-removal-header h3 {
+  margin: 0;
+  font-size: 20px;
+  color: #f3f3f3;
+}
+
+.client-removal-dialog p {
+  color: #aaa;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.client-management .client-dialog-close {
+  background: transparent;
+  border: none;
+  color: #aaa;
+  padding: 4px 8px;
+  font-size: 24px;
+  width: auto;
+}
+
+.client-management .client-dialog-close:hover {
+  background: #353535;
+}
+
+.client-removal-details {
+  background: #181818;
+  border: 1px solid #383838;
+  border-radius: 8px;
+  padding: 18px;
+  margin: 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.client-removal-details div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.client-removal-details span {
+  color: #999;
+  font-size: 12px;
+}
+
+.client-removal-details strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.client-removal-notice {
+  padding-bottom: 18px;
+  border-bottom: 1px solid #383838;
+}
+
+.client-removal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.client-management .client-dialog-cancel {
+  background: #303030;
+  border: 1px solid #505050;
+  color: #ddd;
+}
+
+.client-management .client-dialog-cancel:hover {
+  background: #404040;
+}
+
+.client-management .client-dialog-confirm {
+  background: #713535;
+  border: 1px solid #a64b4b;
+  color: #fff;
+}
+
+.client-management .client-dialog-confirm:hover {
+  background: #8c4141;
+}
+
+@media (max-width: 500px) {
+  .client-removal-actions {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .client-removal-dialog button {
+    transition: none;
+  }
+}
