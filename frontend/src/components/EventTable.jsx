@@ -1,9 +1,15 @@
+import { formatSecurityTimestamp } from "../utils/formatTimestamp";
 import { useMemo, useState } from "react";
 import "./EventTable.css";
 
-function EventTable({ events = [], onInvestigate, source = "" }) {
+function EventTable({
+  events = [],
+  onInvestigate,
+  source = "",
+  initialSeverity = "All",
+}) {
   const [search, setSearch] = useState("");
-  const [severity, setSeverity] = useState("All");
+  const [severity, setSeverity] = useState(initialSeverity);
   const [eventType, setEventType] = useState("All");
 
   const eventTypes = [
@@ -22,7 +28,13 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
         String(event.id).toLowerCase().includes(searchText);
 
       const matchesSeverity =
-        severity === "All" || event.severity === severity;
+        severity === "All" ||
+        (severity === "Detected"
+          ? event.recordKind === "detection"
+          : severity === "None"
+            ? event.recordKind !== "detection"
+            : event.recordKind === "detection" &&
+              event.severity === severity);
 
       const matchesEventType =
         eventType === "All" || event.eventType === eventType;
@@ -39,11 +51,11 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
     <section className="events-panel">
       <div className="events-header">
         <div>
-          <h3>Recent Security Events</h3>
+          <h3>Recent Security Activity</h3>
           <p>
             {source === "demo"
               ? "Demonstration IAM activity — sample events"
-              : "Security events for the selected client"}
+              : "IAM events and detected attack patterns for the selected client"}
           </p>
         </div>
 
@@ -58,20 +70,6 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
       </div>
 
       <div className="events-toolbar">
-        <label htmlFor="severity-filter">
-          Severity:
-        </label>
-
-        <select
-          id="severity-filter"
-          value={severity}
-          onChange={(event) => setSeverity(event.target.value)}
-        >
-          <option value="All">All severities</option>
-          <option value="High">High</option>
-          <option value="Medium">Medium</option>
-          <option value="Low">Low</option>
-        </select>
 
         <label htmlFor="event-type-filter">
           Event Type:
@@ -89,7 +87,24 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
           ))}
         </select>
 
-        <span>{filteredEvents.length} events</span>
+        <label htmlFor="severity-filter">
+          Severity:
+        </label>
+
+        <select
+          id="severity-filter"
+          value={severity}
+          onChange={(event) => setSeverity(event.target.value)}
+        >
+          <option value="All">All severities</option>
+          <option value="Detected">Detected attacks</option>
+          <option value="None">None</option>
+          <option value="Low">Low</option>
+          <option value="Medium">Medium</option>
+          <option value="High">High</option>
+        </select>
+
+        <span>{filteredEvents.length} records</span>
       </div>
 
       <div className="events-table-scroll">
@@ -97,11 +112,12 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
           <thead>
             <tr>
               <th>Timestamp</th>
+	      <th>Event ID</th>
               <th>Event Type</th>
               <th>Username</th>
               <th>Source IP</th>
-              <th>Severity</th>
               <th>Status</th>
+              <th>Severity</th>
               <th>Action</th>
             </tr>
           </thead>
@@ -109,8 +125,10 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
           <tbody>
             {filteredEvents.map((event) => (
               <tr key={event.id}>
-                <td>{event.timestamp}</td>
-
+                <td>{formatSecurityTimestamp(event.timestamp)}</td>
+		<td className="event-id-cell">
+  		  {event.id || "N/A"}
+		</td>
                 <td className="event-type">
                   {event.eventType}
                 </td>
@@ -118,14 +136,6 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
                 <td>{event.username}</td>
 
                 <td>{event.sourceIP}</td>
-
-                <td>
-                  <span
-                    className={`severity-badge severity-${event.severity.toLowerCase()}`}
-                  >
-                    {event.severity}
-                  </span>
-                </td>
                 <td>
         <span
           className={`tl-event-status tl-event-status-${String(
@@ -139,29 +149,33 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
           {event.status || "Open"}
         </span>
     </td>
-                <td className="events-action-cell">
-        {event.severity === "High" ||
-        event.severity === "Medium" ? (
-             <button
-                 type="button"
-                 className="investigate-btn"
-                       onClick={() => onInvestigate(event)}
-             >
-                {["Pending", "Review", "Verified"].includes(
-                        event.status
-                      )
-                        ? "View Case"
-                        : "Investigate"}
-                     </button>
-                   ) : (
-                     <span
-                       className="events-action-ellipsis"
-                       title="Not recommended for investigation. Use New Investigation to select this event manually."
-                       aria-label="No recommended investigation action"
-             >
-               ...
-                  </span>
-        )}
+                <td>
+                  {event.recordKind === "detection" ? (
+                    <span
+                      className={`severity-badge severity-${String(
+                        event.severity
+                      ).toLowerCase()}`}
+                    >
+                      {event.severity}
+                    </span>
+                  ) : (
+                    "None"
+                  )}
+                </td>
+
+                <td>
+                  {event.recordKind === "detection" &&
+                  event.detectionId ? (
+                    <button
+                      type="button"
+                      className="event-investigate-button"
+                      onClick={() => onInvestigate?.(event)}
+                    >
+                      Investigate
+                    </button>
+                  ) : (
+                    "—"
+                  )}
                 </td>
               </tr>
             ))}
@@ -181,5 +195,3 @@ function EventTable({ events = [], onInvestigate, source = "" }) {
 }
 
 export default EventTable;
-
-

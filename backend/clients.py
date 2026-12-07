@@ -1,10 +1,10 @@
 import sqlite3
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from auth.database import get_connection
-from auth.routes import get_current_user
+from auth.routes import get_current_user, check_request_origin
 
 
 router = APIRouter(prefix="/api/clients", tags=["Clients"])
@@ -166,4 +166,136 @@ def assign_analyst(
         "message": "Analyst assigned successfully",
         "user_id": assignment.user_id,
         "client_id": assignment.client_id,
+    }
+
+
+# Administrators can retrieve active analyst accounts
+# for client assignment management.
+@router.get("/analysts")
+def list_analysts(admin=Depends(require_admin)):
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT id, email, is_active
+            FROM users
+            WHERE role = 'analyst'
+              AND is_active = 1
+            ORDER BY email
+        """).fetchall()
+
+    return {
+        "analysts": [dict(row) for row in rows]
+    }
+
+
+# Administrators can revoke individual client assignments.
+@router.delete("/assignments/{user_id}/{client_id}")
+def remove_analyst_assignment(
+    user_id: int,
+    client_id: int,
+    request: Request,
+    admin=Depends(require_admin),
+):
+    check_request_origin(request)
+
+    with get_connection() as connection:
+        # Serialize validation and removal in one transaction.
+        connection.execute("BEGIN IMMEDIATE")
+
+        assignment = connection.execute(
+            """
+            SELECT 1
+            FROM analyst_client_assignments
+            WHERE user_id = ?
+              AND client_id = ?
+            """,
+            (user_id, client_id),
+        ).fetchone()
+
+        if assignment is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Analyst assignment not found",
+            )
+
+        # At least one OTHER active analyst must remain.
+        remaining = connection.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM analyst_client_assignments a
+            JOIN users u ON u.id = a.user_id
+            WHERE a.client_id = ?
+              AND a.user_id != ?
+              AND u.role = 'analyst'
+              AND u.is_active = 1
+            """,
+            (client_id, user_id),
+        ).fetchone()["total"]
+
+        if remaining == 0:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Cannot remove this analyst because no other "
+                    "active analyst is assigned to this client. "
+                    "Assign another active analyst first."
+                ),
+            )
+
+        # Prevent unfinished investigations from becoming orphaned.
+        unfinished = connection.execute(
+            """
+            SELECT COUNT(DISTINCT c.id) AS total
+            FROM investigation_cases c
+            LEFT JOIN assessment_reports r
+                ON r.case_id = c.id
+            WHERE c.user_id = ?
+              AND c.client_id = ?
+              AND (
+                  c.status IS NULL
+                  OR c.status != 'verified'
+                  OR (
+                      r.id IS NOT NULL
+                      AND (
+                          r.status IS NULL
+                          OR r.status != 'approved'
+                      )
+                  )
+              )
+            """,
+            (user_id, client_id),
+        ).fetchone()["total"]
+
+        if unfinished > 0:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Cannot remove this analyst because they own "
+                    f"{unfinished} unfinished investigation(s) "
+                    f"for this client. Complete the investigations "
+                    f"before removing access."
+                ),
+            )
+
+        # Remove only the client assignment.
+        cursor = connection.execute(
+            """
+            DELETE FROM analyst_client_assignments
+            WHERE user_id = ?
+              AND client_id = ?
+            """,
+            (user_id, client_id),
+        )
+
+        if cursor.rowcount != 1:
+            raise HTTPException(
+                status_code=409,
+                detail="Unable to remove analyst assignment",
+            )
+
+        connection.commit()
+
+    return {
+        "message": "Analyst access removed successfully",
+        "user_id": user_id,
+        "client_id": client_id,
     }

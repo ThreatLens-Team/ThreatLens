@@ -223,3 +223,14 @@ frontend/dist/
 
 # macOS
 .DS_Store
+
+# Local SQLite database backups
+/backend/backups/
+
+# ThreatLens private detection state (never commit)
+/backend/detection_state.sqlite3*
+/backend/.detection_hmac_key
+/backend/.detection_processor.lock
+
+# ThreatLens Phase 3 AI screening worker lock
+/backend/.detection_ai.lock

@@ -1,0 +1,175 @@
+/* ThreatLens — Secure Account Activation */
+
+.activation-page {
+  box-sizing: border-box;
+}
+
+.activation-container {
+  max-width: 460px;
+}
+
+.activation-page .login-form {
+  box-sizing: border-box;
+}
+
+.activation-page .login-form input {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.activation-page .login-form h2 {
+  font-size: 22px;
+}
+
+.activation-page .login-description {
+  color: #a8a8a8;
+}
+
+.activation-page .activation-readonly {
+  color: #aaa;
+  background: #222;
+  border-color: #383838;
+  cursor: default;
+}
+
+.activation-page .activation-readonly:focus {
+  border-color: #383838;
+}
+
+.activation-page .login-submit:disabled {
+  background: #555;
+  color: #aaa;
+  cursor: not-allowed;
+}
+
+.activation-page button:focus-visible {
+  outline: 2px solid #9ac8ff;
+  outline-offset: 3px;
+}
+
+.activation-password-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 5px 0;
+  color: #999;
+  font-size: 12px;
+}
+
+.activation-password-rules div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.activation-password-rules span {
+  width: 16px;
+  font-size: 15px;
+  text-align: center;
+}
+
+.activation-password-rules .satisfied {
+  color: #84d4a4;
+}
+
+.activation-security-note {
+  border-top: 1px solid #383838;
+  padding-top: 16px;
+  margin: 5px 0 0;
+  color: #999;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.activation-state {
+  text-align: center;
+}
+
+.activation-state p {
+  margin: 5px 0;
+  color: #aaa;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.activation-state .activation-security-note {
+  font-size: 12px;
+}
+
+.activation-state-icon {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 32px;
+  font-weight: 600;
+}
+
+.activation-state-icon.success {
+  color: #84d4a4;
+  background: #173225;
+  border: 1px solid #29573b;
+}
+
+.activation-state-icon.invalid {
+  color: #ee9999;
+  background: #352020;
+  border: 1px solid #784040;
+}
+
+.activation-secondary {
+  padding: 12px;
+  background: #292929;
+  border: 1px solid #484848;
+  border-radius: 6px;
+  color: #ddd;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.activation-secondary:hover {
+  background: #383838;
+}
+
+.activation-spinner {
+  width: 34px;
+  height: 34px;
+  border: 3px solid #383838;
+  border-top-color: #ddd;
+  border-radius: 50%;
+  margin: 8px auto 16px;
+  animation: activation-spin 0.8s linear infinite;
+}
+
+@keyframes activation-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.activation-footer {
+  text-align: center;
+  font-size: 12px;
+  color: #777;
+  margin: 24px 0 0;
+}
+
+@media (max-width: 480px) {
+  .activation-page {
+    padding: 16px;
+  }
+
+  .activation-page .login-form {
+    padding: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activation-spinner {
+    animation: none;
+  }
+}

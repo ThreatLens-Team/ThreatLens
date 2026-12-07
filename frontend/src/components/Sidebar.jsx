@@ -1,6 +1,5 @@
 import "./Sidebar.css";
 import threatLensLogo from "../assets/threatlens-logo.png";
-import "./Sidebar.css";
 
 function Sidebar({
   currentPage,
@@ -8,6 +7,8 @@ function Sidebar({
   user,
   onLogout,
   logoutLoading,
+  pendingAssessmentCount = null,
+  pendingRevisionCount = null,
 }) {
   const userEmail = user?.email || "Unknown user";
   const userRole = user?.role || "analyst";
@@ -44,33 +45,94 @@ function Sidebar({
 
           <button
             type="button"
-            className="nav-item"
-            disabled
-            title="Coming in a future milestone"
+            className={`nav-item ${currentPage === "analytics" ? "active" : ""}`}
+            onClick={() => onNavigate("analytics")}
           >
             Security Analytics
           </button>
 
           <button
             type="button"
-            className={`nav-item ${
+            className={`nav-item nav-item--counter ${
               currentPage === "investigations" ? "active" : ""
             }`}
             onClick={() => onNavigate("investigations")}
           >
-            Investigations
+            <span>Investigations</span>
+            {userRole === "analyst" && pendingRevisionCount > 0 && (
+              <span
+                className="nav-pending-count"
+                aria-label={`${pendingRevisionCount} reports needing revision`}
+                title={`${pendingRevisionCount} of your reports need revision`}
+              >
+                {pendingRevisionCount > 99 ? "99+" : pendingRevisionCount}
+              </span>
+            )}
           </button>
 
           <button
             type="button"
-            className="nav-item"
+            className="nav-item nav-item--planned"
             disabled
-            title="Coming in a future milestone"
+            title="Planned for a future milestone"
           >
-            Settings
+            <span>Settings</span>
           </button>
         </nav>
       </div>
+      {userRole === "admin" && (
+        <div className="sidebar-section">
+          <p className="sidebar-label">ADMINISTRATION</p>
+
+          <nav className="sidebar-nav">
+            <button
+              type="button"
+              className={`nav-item ${
+                currentPage === "client-management" ? "active" : ""
+              }`}
+              onClick={() => onNavigate("client-management")}
+            >
+              Client Management
+            </button>
+
+            <button
+              type="button"
+              className={`nav-item ${
+                currentPage === "user-management" ? "active" : ""
+              }`}
+              onClick={() => onNavigate("user-management")}
+            >
+              User Management
+            </button>
+
+
+            <button
+              type="button"
+              className={`nav-item nav-item--counter ${
+                currentPage === "assessment-reviews" ? "active" : ""
+              }`}
+              onClick={() => onNavigate("assessment-reviews")}
+            >
+              <span>Assessment Reviews</span>
+
+              {pendingAssessmentCount > 0 && (
+                <span
+                  className="nav-pending-count"
+                  aria-label={`${pendingAssessmentCount} pending assessments`}
+                  title={`${pendingAssessmentCount} assessments awaiting review`}
+                >
+                  {pendingAssessmentCount > 99
+                    ? "99+"
+                    : pendingAssessmentCount}
+                </span>
+              )}
+            </button>
+
+
+
+          </nav>
+        </div>
+      )}
 
       <div className="sidebar-user">
         <div className="user-avatar">
